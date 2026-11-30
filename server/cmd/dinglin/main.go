@@ -82,6 +82,16 @@ func runServe(args []string) error {
 
 	hub := push.NewWSHub(st)
 	dispatcher := push.NewDispatcher(st, hub, fcmTransport)
+	if cfg.FeishuWebhookURL != "" {
+		feishuRelay, err := push.NewFeishuRelay(cfg.FeishuWebhookURL, cfg.FeishuSecret, cfg.PublicURL, nil)
+		if err != nil {
+			return fmt.Errorf("init feishu relay: %w", err)
+		}
+		dispatcher.SetRelays(feishuRelay)
+		log.Printf("dinglin: Feishu webhook relay enabled (signature=%t)", cfg.FeishuSecret != "")
+	} else {
+		log.Printf("dinglin: Feishu webhook not configured; bypass relay disabled")
+	}
 	notifySvc := notify.NewService(st, dispatcher)
 	scheduleSvc := schedule.NewService(st, notifySvc, dispatcher)
 	callbackSvc := callback.NewService(st, notifySvc, scheduleSvc, dispatcher, cfg.RetentionDays)
@@ -120,6 +130,10 @@ func runServe(args []string) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return httpSrv.Shutdown(shutdownCtx)
+		shutdownErr := httpSrv.Shutdown(shutdownCtx)
+		drainCtx, drainCancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer drainCancel()
+		dispatcher.WaitContext(drainCtx)
+		return shutdownErr
 	}
 }

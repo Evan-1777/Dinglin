@@ -7,6 +7,7 @@ import (
 
 	"dinglin/server/internal/auth"
 	"dinglin/server/internal/config"
+	"dinglin/server/internal/push"
 	"dinglin/server/internal/store"
 )
 
@@ -22,6 +23,7 @@ type Server struct {
 	auth          *auth.Authenticator
 	pairing       *PairingStore
 	onlineChecker OnlineChecker
+	dispatcher    *push.Dispatcher
 	extraRoutes   []func(*http.ServeMux)
 }
 

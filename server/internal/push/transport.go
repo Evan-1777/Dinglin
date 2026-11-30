@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"sync"
+	"time"
 
 	"dinglin/server/internal/domain"
 	"dinglin/server/internal/store"
@@ -12,6 +14,15 @@ import (
 
 // ErrInvalidFCMToken indicates the device's FCM registration token is no longer valid.
 var ErrInvalidFCMToken = errors.New("invalid or unregistered fcm token")
+
+// ErrRelayNotConfigured indicates that no external relay is registered under the requested name.
+var ErrRelayNotConfigured = errors.New("push relay not configured")
+
+// ExternalRelay forwards push events to an external channel such as a Feishu bot.
+type ExternalRelay interface {
+	Name() string
+	Send(ctx context.Context, msg EventMessage) error
+}
 
 // EventMessage is the normalized push payload routed over WS or FCM.
 type EventMessage struct {
@@ -34,10 +45,15 @@ type Dispatcher struct {
 	store *store.Store
 	hub   *WSHub
 	fcm   Transport
+
+	mu     sync.RWMutex
+	relays []ExternalRelay
+	wg     sync.WaitGroup
+	sem    chan struct{}
 }
 
 func NewDispatcher(st *store.Store, hub *WSHub, fcm Transport) *Dispatcher {
-	return &Dispatcher{store: st, hub: hub, fcm: fcm}
+	return &Dispatcher{store: st, hub: hub, fcm: fcm, sem: make(chan struct{}, 16)}
 }
 
 // Broadcast delivers an event to all connected WS sessions and wakes offline FCM devices.
@@ -45,6 +61,10 @@ func (d *Dispatcher) Broadcast(ctx context.Context, msg EventMessage) {
 	if d == nil {
 		return
 	}
+	// External relays run independently of device delivery, so a device query
+	// failure or a slow relay never blocks or skips the bypass fan-out.
+	d.dispatchRelays(ctx, msg)
+
 	if d.hub != nil {
 		// Always deliver to master-key sessions (e.g. Web admin console).
 		d.hub.SendToDevice(MasterSessionKey, msg)
@@ -106,4 +126,96 @@ func (d *Dispatcher) deliverToDevice(ctx context.Context, dev domain.Device, msg
 		return "fcm", nil
 	}
 	return "offline", nil
+}
+
+// SetRelays replaces the registered external relays.
+func (d *Dispatcher) SetRelays(relays ...ExternalRelay) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.relays = append([]ExternalRelay(nil), relays...)
+}
+
+// HasRelay reports whether a relay with the given name is registered.
+func (d *Dispatcher) HasRelay(name string) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, r := range d.relays {
+		if r.Name() == name {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRelay sends a single message through the named relay synchronously.
+func (d *Dispatcher) TestRelay(ctx context.Context, name string, msg EventMessage) error {
+	if d == nil {
+		return ErrRelayNotConfigured
+	}
+	d.mu.RLock()
+	var target ExternalRelay
+	for _, r := range d.relays {
+		if r.Name() == name {
+			target = r
+			break
+		}
+	}
+	d.mu.RUnlock()
+	if target == nil {
+		return ErrRelayNotConfigured
+	}
+	return target.Send(ctx, msg)
+}
+
+func (d *Dispatcher) dispatchRelays(ctx context.Context, msg EventMessage) {
+	d.mu.RLock()
+	relays := d.relays
+	d.mu.RUnlock()
+	if len(relays) == 0 {
+		return
+	}
+	for _, relay := range relays {
+		select {
+		case d.sem <- struct{}{}:
+		default:
+			log.Printf("push relay %s skipped: queue full", relay.Name())
+			continue
+		}
+		sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		d.wg.Add(1)
+		go func(r ExternalRelay) {
+			defer d.wg.Done()
+			defer func() { <-d.sem; cancel() }()
+			if err := r.Send(sendCtx, msg); err != nil {
+				log.Printf("push relay %s failed: %v", r.Name(), err)
+			}
+		}(relay)
+	}
+}
+
+// Wait blocks until all in-flight relay deliveries finish.
+func (d *Dispatcher) Wait() {
+	d.WaitContext(context.Background())
+}
+
+// WaitContext waits for in-flight relay deliveries or the context deadline.
+func (d *Dispatcher) WaitContext(ctx context.Context) {
+	if d == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		d.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }

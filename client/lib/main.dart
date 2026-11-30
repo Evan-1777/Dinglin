@@ -39,7 +39,10 @@ class _DinglinAppState extends State<DinglinApp> with WidgetsBindingObserver {
     _store = widget.store ?? AppStore();
     if (_ownsStore) {
       final defaultOrigin = kIsWeb ? Uri.base.origin : '';
-      _store.init(defaultWebOrigin: defaultOrigin);
+      _store.init(
+        defaultWebOrigin: defaultOrigin,
+        initialUri: kIsWeb ? Uri.base : null,
+      );
     }
   }
 

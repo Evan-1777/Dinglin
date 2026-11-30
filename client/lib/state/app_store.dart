@@ -76,9 +76,13 @@ class AppStore extends ChangeNotifier {
   List<DinglinSource> sources = const [];
   List<DinglinDevice> devices = const [];
   DinglinSettings settings = DinglinSettings.defaults;
+  DinglinChannels channels = DinglinChannels.defaults;
+  String? _pendingNotificationId;
+  AppTab? _pendingTab;
   final Map<String, List<DinglinReceipt>> receiptsByNotification = {};
 
-  Future<void> init({String? defaultWebOrigin}) async {
+  Future<void> init({String? defaultWebOrigin, Uri? initialUri}) async {
+    _captureDeepLink(initialUri);
     final saved = await syncEngine.loadPersisted();
     themePreference = saved.theme;
     keepAliveConfig = saved.keepAlive;
@@ -171,6 +175,9 @@ class AppStore extends ChangeNotifier {
     selectionMode = false;
     selectedNotificationIds = {};
     ringingScheduleId = null;
+    channels = DinglinChannels.defaults;
+    _pendingNotificationId = null;
+    _pendingTab = null;
     errorMessage = null;
     connectionStatus = ConnectionStatus.unconfigured;
     notifyListeners();
@@ -304,13 +311,15 @@ class AppStore extends ChangeNotifier {
         api.listSchedules(),
         api.listSources(),
         api.listDevices(),
-        api.getSettings(),
+        api.getSettingsSnapshot(),
       ]);
       notifications = results[0] as List<DinglinNotification>;
       schedules = results[1] as List<DinglinSchedule>;
       sources = results[2] as List<DinglinSource>;
       devices = results[3] as List<DinglinDevice>;
-      settings = results[4] as DinglinSettings;
+      final snapshot = results[4] as SettingsSnapshot;
+      settings = snapshot.settings;
+      channels = snapshot.channels;
 
       // Reconcile active ringing state after full refresh
       DinglinSchedule? activeRinging;
@@ -334,12 +343,57 @@ class AppStore extends ChangeNotifier {
         end: settings.dndEnd,
       );
       await platform.syncSchedules(schedules);
+      _applyPendingDeepLink();
     } catch (e) {
       errorMessage = e.toString();
     } finally {
       isLoading = false;
       notifyListeners();
     }
+  }
+
+  void _captureDeepLink(Uri? uri) {
+    final query = uri?.queryParameters;
+    if (query == null) return;
+    final notificationId = query['notification']?.trim();
+    if (notificationId != null && notificationId.isNotEmpty) {
+      _pendingNotificationId = notificationId;
+    }
+    if (query['tab'] == 'schedules') {
+      _pendingTab = AppTab.schedules;
+    }
+  }
+
+  void _applyPendingDeepLink() {
+    final notificationId = _pendingNotificationId;
+    if (notificationId != null) {
+      _pendingNotificationId = null;
+      DinglinNotification? target;
+      for (final n in notifications) {
+        if (n.id == notificationId) {
+          target = n;
+          break;
+        }
+      }
+      if (target != null) {
+        inboxFilter = InboxFilter.all;
+        selectedSourceId = null;
+        searchQuery = '';
+        activeTab = AppTab.inbox;
+        selectNotification(target.id);
+      }
+      return;
+    }
+    final tab = _pendingTab;
+    if (tab != null) {
+      _pendingTab = null;
+      setTab(tab);
+    }
+  }
+
+  Future<void> testFeishuPush() async {
+    await api.testFeishuPush();
+    showToast('飞书测试推送已发送');
   }
 
   void setTab(AppTab tab) {

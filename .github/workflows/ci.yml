@@ -86,3 +86,25 @@ jobs:
         with:
           name: dinglin-android-apk
           path: client/build/app/outputs/flutter-apk/app-release.apk
+
+  web-e2e-ci:
+    name: Flutter Web E2E (Real Server, Mock Feishu, Chrome)
+    runs-on: ubuntu-latest
+    needs: [server-ci, client-web-ci]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: dinglin-server-linux-amd64
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: dinglin-web-dist
+          path: web-dist
+      - name: Make server binary executable
+        run: chmod +x ./dinglin-linux-amd64
+      - name: Run Web E2E
+        run: node e2e/web_e2e.mjs --headless --server-bin ./dinglin-linux-amd64 --web-dist ./web-dist

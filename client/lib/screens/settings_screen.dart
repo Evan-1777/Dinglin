@@ -30,6 +30,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _pairMode = false;
   bool _dndEnabled = false;
   bool _busy = false;
+  bool _feishuTesting = false;
   bool _dirtyGateway = false;
   bool _dirtyPolicy = false;
 
@@ -115,6 +116,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       widget.store.showToast(e.toString(), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _testFeishu(AppStore store) async {
+    if (_feishuTesting) return;
+    setState(() => _feishuTesting = true);
+    try {
+      await store.testFeishuPush();
+    } catch (e) {
+      store.showToast(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _feishuTesting = false);
     }
   }
 
@@ -926,6 +939,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+      if (store.channels.feishuEnabled)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              AppIcon(
+                AppIconName.bell,
+                size: 16,
+                color: t.inkSecondary,
+                semanticsLabel: '飞书转发',
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '飞书转发',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: t.inkPrimary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              ApplePill(
+                label: '已启用',
+                background: t.bgSelected,
+                foreground: t.accent,
+              ),
+              const Spacer(),
+              AppleIconButton(
+                icon: AppIconName.send,
+                tooltip: '测试飞书推送',
+                onPressed: _feishuTesting ? null : () => _testFeishu(store),
+              ),
+            ],
+          ),
+        ),
       if (store.keepAliveConfig.isPolling)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1051,6 +1099,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               background: t.bgSelected,
               foreground: t.accent,
             ),
+            if (store.channels.feishuEnabled) ...[
+              const SizedBox(width: 6),
+              ApplePill(
+                label: '飞书',
+                background: t.bgSelected,
+                foreground: t.accent,
+              ),
+              const SizedBox(width: 2),
+              AppleIconButton(
+                icon: AppIconName.send,
+                tooltip: '测试飞书推送',
+                onPressed: _feishuTesting ? null : () => _testFeishu(store),
+              ),
+            ],
           ],
         ),
       ),

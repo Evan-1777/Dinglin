@@ -15,6 +15,7 @@ import (
 
 func (s *Server) RegisterSyncAndPushRoutes(hub *push.WSHub, dispatcher *push.Dispatcher) {
 	s.SetOnlineChecker(hub)
+	s.dispatcher = dispatcher
 	s.RegisterRoutes(func(mux *http.ServeMux) {
 		mux.Handle("GET /api/v1/sync", s.auth.RequireOwner(http.HandlerFunc(s.handleSync)))
 		mux.HandleFunc("GET /api/v1/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -23,6 +24,7 @@ func (s *Server) RegisterSyncAndPushRoutes(hub *push.WSHub, dispatcher *push.Dis
 		mux.Handle("POST /api/v1/devices/{id}/test", s.auth.RequireOwner(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.handleTestDevicePush(w, r, dispatcher)
 		})))
+		mux.Handle("POST /api/v1/channels/feishu/test", s.auth.RequireOwner(http.HandlerFunc(s.handleFeishuTest)))
 	})
 }
 
@@ -127,4 +129,22 @@ func (s *Server) handleTestDevicePush(w http.ResponseWriter, r *http.Request, di
 		"device_id": id,
 		"channel":   channel,
 	})
+}
+
+func (s *Server) handleFeishuTest(w http.ResponseWriter, r *http.Request) {
+	err := s.dispatcher.TestRelay(r.Context(), "feishu", push.EventMessage{
+		EventType: "feishu.test",
+		Priority:  domain.PriorityNormal,
+		Title:     "Dinglin 飞书推送测试",
+		FCMData:   map[string]string{"body": "通道连通性与签名校验通过"},
+	})
+	if errors.Is(err, push.ErrRelayNotConfigured) {
+		WriteError(w, http.StatusBadRequest, "feishu_not_configured", "feishu relay is not configured")
+		return
+	}
+	if err != nil {
+		WriteError(w, http.StatusBadGateway, "feishu_push_failed", err.Error())
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "channel": "feishu"})
 }

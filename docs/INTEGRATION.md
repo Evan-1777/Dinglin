@@ -21,7 +21,7 @@ Dinglin 将外部写入权限与客户端持有者权限严格分离。外部系
     <div style="display:flex;align-items:center;color:#86868b;font-weight:600;">&#8594;</div>
     <div style="flex:1 1 170px;padding:10px 12px;border:1px solid #e5e5ea;border-radius:8px;background:#f5f5f7;">
       <div style="font-weight:600;font-size:12px;color:#6e6e73;">3. 终端触达通道</div>
-      <div style="margin-top:6px;">WebSocket 实时推送<br/>FCM 唤醒 / AlarmManager<br/>Android 锁屏闹铃</div>
+      <div style="margin-top:6px;">WebSocket 实时推送<br/>FCM 唤醒 / AlarmManager<br/>Android 锁屏闹铃<br/>可选飞书 Webhook 旁路</div>
     </div>
     <div style="display:flex;align-items:center;color:#86868b;font-weight:600;">&#8594;</div>
     <div style="flex:1 1 180px;padding:10px 12px;border:1px solid #e5e5ea;border-radius:8px;background:#f5f5f7;">
@@ -459,3 +459,4 @@ def verify_dinglin_signature(secret: str, ts_header: str, sig_header: str, raw_b
 - 将 Dinglin 网关置于 Nginx、Caddy 或 Cloudflare Tunnel 等反向代理之后启用 HTTPS（TLS），避免 `Authorization` 与 `whsec_*` 签名链路在公网明文传输；若启用代理缓冲，请为 `/api/v1/ws` 关闭缓冲并开启 WebSocket 升级头转发。
 - 业务侧接收回执回调时，建议先验证 `X-Dinglin-Timestamp`（例如限制在 300 秒窗口内）再使用常量时间比对验证 `X-Dinglin-Signature`。
 - 所有重试逻辑均应携带稳定的 `Idempotency-Key`（例如任务流水号或构建 ID），确保网络超时重发不会在用户终端重复弹出告警或响铃。
+- HyperOS 等存在息屏推送限制的设备，可启用可选飞书 Webhook 旁路，将非静默通知与响铃闹钟并行转发至个人飞书群；配置与排障见 [`FEISHU_WEBHOOK.md`](./FEISHU_WEBHOOK.md)。

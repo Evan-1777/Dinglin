@@ -296,7 +296,11 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "db_error", err.Error())
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"settings": cfg})
+	feishuEnabled := s.dispatcher != nil && s.dispatcher.HasRelay("feishu")
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"settings": cfg,
+		"channels": map[string]bool{"feishu_enabled": feishuEnabled},
+	})
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {

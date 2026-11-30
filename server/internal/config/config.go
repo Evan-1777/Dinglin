@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ type Config struct {
 	FCMCredentialsFile string
 	RetentionDays      int
 	WebDistDir         string
+	FeishuWebhookURL   string
+	FeishuSecret       string
 }
 
 // Load parses configuration from environment variables with optional CLI flag overrides.
@@ -32,6 +35,8 @@ func Load(args []string) (Config, error) {
 		FCMCredentialsFile: strings.TrimSpace(os.Getenv("DINGLIN_FCM_CREDENTIALS_FILE")),
 		RetentionDays:      30,
 		WebDistDir:         strings.TrimSpace(os.Getenv("DINGLIN_WEB_DIST_DIR")),
+		FeishuWebhookURL:   strings.TrimSpace(os.Getenv("DINGLIN_FEISHU_WEBHOOK_URL")),
+		FeishuSecret:       strings.TrimSpace(os.Getenv("DINGLIN_FEISHU_SECRET")),
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("DINGLIN_RETENTION_DAYS")); raw != "" {
@@ -50,6 +55,8 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.FCMCredentialsFile, "fcm-credentials", cfg.FCMCredentialsFile, "Optional FCM service account JSON path")
 	fs.IntVar(&cfg.RetentionDays, "retention-days", cfg.RetentionDays, "Notification retention days")
 	fs.StringVar(&cfg.WebDistDir, "web-dist", cfg.WebDistDir, "Optional Flutter Web build directory")
+	fs.StringVar(&cfg.FeishuWebhookURL, "feishu-webhook-url", cfg.FeishuWebhookURL, "Optional Feishu custom bot webhook URL")
+	fs.StringVar(&cfg.FeishuSecret, "feishu-secret", cfg.FeishuSecret, "Optional Feishu custom bot signing secret")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -63,6 +70,14 @@ func Load(args []string) (Config, error) {
 	}
 	if cfg.RetentionDays <= 0 {
 		return Config{}, errors.New("retention-days must be positive")
+	}
+	cfg.FeishuWebhookURL = strings.TrimSpace(cfg.FeishuWebhookURL)
+	cfg.FeishuSecret = strings.TrimSpace(cfg.FeishuSecret)
+	if cfg.FeishuWebhookURL != "" {
+		u, err := url.Parse(cfg.FeishuWebhookURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("invalid DINGLIN_FEISHU_WEBHOOK_URL %q: must be an absolute http(s) URL", cfg.FeishuWebhookURL)
+		}
 	}
 	return cfg, nil
 }

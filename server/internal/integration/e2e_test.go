@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -86,8 +87,40 @@ func TestEndToEndFullLoop(t *testing.T) {
 
 	const masterKey = "e2e-master-key-123"
 	fcmMock := &mockFCM{}
+
+	var feishuMu sync.Mutex
+	var feishuCards []map[string]any
+	feishuReceiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		feishuMu.Lock()
+		feishuCards = append(feishuCards, payload)
+		feishuMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"success"}`))
+	}))
+	defer feishuReceiver.Close()
+	findFeishuCard := func(title string) map[string]any {
+		feishuMu.Lock()
+		defer feishuMu.Unlock()
+		for _, p := range feishuCards {
+			card, _ := p["card"].(map[string]any)
+			header, _ := card["header"].(map[string]any)
+			t, _ := header["title"].(map[string]any)
+			if t["content"] == title {
+				return p
+			}
+		}
+		return nil
+	}
+
 	hub := push.NewWSHub(st)
 	dispatcher := push.NewDispatcher(st, hub, fcmMock)
+	feishuRelay, err := push.NewFeishuRelay(feishuReceiver.URL, "feishu-secret", "https://dinglin.example.com", nil)
+	if err != nil {
+		t.Fatalf("feishu relay: %v", err)
+	}
+	dispatcher.SetRelays(feishuRelay)
 	notifySvc := notify.NewService(st, dispatcher)
 	scheduleSvc := schedule.NewService(st, notifySvc, dispatcher)
 	callbackSvc := callback.NewService(st, notifySvc, scheduleSvc, dispatcher, 30)
@@ -260,6 +293,41 @@ func TestEndToEndFullLoop(t *testing.T) {
 	}
 	_ = json.Unmarshal(raw, &onlineNotif)
 
+	dispatcher.Wait()
+	feishuCard := findFeishuCard("Online Ping")
+	if feishuCard == nil {
+		t.Fatal("expected normal notification to reach feishu relay")
+	}
+	feishuTS, err := strconv.ParseInt(feishuCard["timestamp"].(string), 10, 64)
+	if err != nil {
+		t.Fatalf("feishu timestamp: %v", err)
+	}
+	if feishuCard["sign"] != push.ComputeFeishuSign(feishuTS, "feishu-secret") {
+		t.Fatal("feishu signature mismatch") 
+	}
+	feishuCardBody := feishuCard["card"].(map[string]any)
+	if feishuCardBody["header"].(map[string]any)["template"] != "blue" {
+		t.Fatal("normal notification must use blue template")
+	}
+	feishuElements := feishuCardBody["elements"].([]any)
+	feishuButton := feishuElements[len(feishuElements)-1].(map[string]any)["actions"].([]any)[0].(map[string]any)
+	if feishuButton["url"] != "https://dinglin.example.com/?notification="+onlineNotif.Notification.ID {
+		t.Fatalf("unexpected feishu deep link %v", feishuButton["url"])
+	}
+
+	_, _, err = notifySvc.Create(ctx, notify.CreateInput{
+		SourceID: &srcAResp.Source.ID,
+		Title:    "Silent Ping",
+		Priority: domain.PrioritySilent,
+	})
+	if err != nil {
+		t.Fatalf("create silent notif: %v", err)
+	}
+	dispatcher.Wait()
+	if findFeishuCard("Silent Ping") != nil {
+		t.Fatal("silent notification must not reach feishu relay")
+	}
+
 	readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	var wsFrame map[string]any
 	if err := wsjson.Read(readCtx, wsConn, &wsFrame); err != nil {
@@ -428,6 +496,8 @@ func TestEndToEndFullLoop(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("e2e delete notif: %d", resp.StatusCode)
 	}
+
+	dispatcher.Wait()
 }
 
 func jsonNumber(v int64) string {

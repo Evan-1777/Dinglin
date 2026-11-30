@@ -157,6 +157,28 @@ class _FakeWsSink implements WebSocketSink {
   Future<dynamic> get done => _ctrl.done;
 }
 
+Map<String, dynamic> _notificationJson(String id, String title) => {
+  'id': id,
+  'seq': 1,
+  'priority': 'normal',
+  'title': title,
+  'body': 'body content',
+  'status': 'unread',
+  'created_at': '2026-11-30T00:00:00Z',
+  'updated_at': '2026-11-30T00:00:00Z',
+};
+
+Map<String, dynamic> _settingsJson({bool feishuEnabled = false}) => {
+  'settings': {
+    'dnd_enabled': false,
+    'dnd_start': '23:00',
+    'dnd_end': '07:00',
+    'default_snooze_minutes': 10,
+    'retention_days': 30,
+  },
+  'channels': {'feishu_enabled': feishuEnabled},
+};
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -1350,6 +1372,237 @@ void main() {
     await tester.pump();
     expect(find.text('级别'), findsOneWidget);
 
+    store.dispose();
+  });
+
+  test('DinglinChannels and settings snapshot parse channel state', () async {
+    expect(DinglinChannels.fromJson(null).feishuEnabled, isFalse);
+    expect(DinglinChannels.fromJson({'feishu_enabled': true}).feishuEnabled, isTrue);
+
+    String? testPath;
+    String? testMethod;
+    final api = ApiClient(
+      baseUrl: 'http://localhost:8080',
+      token: 'tok',
+      httpClient: MockClient((req) async {
+        if (req.url.path == '/api/v1/settings') {
+          return http.Response(
+              jsonEncode(_settingsJson(feishuEnabled: true)), 200);
+        }
+        if (req.url.path == '/api/v1/channels/feishu/test') {
+          testPath = req.url.path;
+          testMethod = req.method;
+          return http.Response(jsonEncode({'ok': true}), 200);
+        }
+        return http.Response('{}', 200);
+      }),
+    );
+    final snapshot = await api.getSettingsSnapshot();
+    expect(snapshot.channels.feishuEnabled, isTrue);
+    expect(snapshot.settings.dndStart, '23:00');
+    await api.testFeishuPush();
+    expect(testMethod, 'POST');
+    expect(testPath, '/api/v1/channels/feishu/test');
+  });
+
+  MockClient deepLinkClient(List<String> batchCalls) {
+    return MockClient((req) async {
+      switch (req.url.path) {
+        case '/api/v1/notifications':
+          return http.Response(
+              jsonEncode({
+                'notifications': [_notificationJson('n1', 'Deep Linked')],
+              }),
+              200);
+        case '/api/v1/schedules':
+          return http.Response(jsonEncode({'schedules': []}), 200);
+        case '/api/v1/sources':
+          return http.Response(jsonEncode({'sources': []}), 200);
+        case '/api/v1/devices':
+          return http.Response(jsonEncode({'devices': []}), 200);
+        case '/api/v1/settings':
+          return http.Response(
+              jsonEncode(_settingsJson(feishuEnabled: true)), 200);
+        case '/api/v1/notifications/batch':
+          batchCalls.add(req.url.path);
+          return http.Response(jsonEncode({'updated': 1}), 200);
+        case '/api/v1/sync':
+          return http.Response(
+              jsonEncode({
+                'events': [],
+                'latest_seq': 0,
+                'has_more': false,
+              }),
+              200);
+      }
+      return http.Response('{}', 200);
+    });
+  }
+
+  test('Persisted login consumes notification deep link on init', () async {
+    SharedPreferences.setMockInitialValues({
+      'dinglin.server_url': 'http://localhost:8080',
+      'dinglin.auth_token': 'tok',
+    });
+    final batchCalls = <String>[];
+    final store = AppStore(
+      apiClient:
+          ApiClient(baseUrl: '', token: '', httpClient: deepLinkClient(batchCalls)),
+      platformBridge: _FakePlatform(),
+      wsFactory: (_) => _FakeWsChannel(),
+    );
+    await store.init(
+        initialUri: Uri.parse('http://localhost:8080/?notification=n1'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(store.channels.feishuEnabled, isTrue);
+    expect(store.activeTab, AppTab.inbox);
+    expect(store.selectedNotificationId, 'n1');
+    expect(store.notifications.single.status, 'read');
+    expect(batchCalls, isNotEmpty);
+    store.dispose();
+  });
+
+  test('Deep link is preserved until login and then opened', () async {
+    SharedPreferences.setMockInitialValues({});
+    final batchCalls = <String>[];
+    final store = AppStore(
+      apiClient:
+          ApiClient(baseUrl: '', token: '', httpClient: deepLinkClient(batchCalls)),
+      platformBridge: _FakePlatform(),
+      wsFactory: (_) => _FakeWsChannel(),
+    );
+    await store.init(
+      defaultWebOrigin: 'http://localhost:8080',
+      initialUri: Uri.parse('http://localhost:8080/?notification=n1'),
+    );
+    expect(store.selectedNotificationId, isNull);
+    expect(store.channels.feishuEnabled, isFalse);
+
+    await store.connectWithToken(url: 'http://localhost:8080', token: 'tok');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(store.channels.feishuEnabled, isTrue);
+    expect(store.selectedNotificationId, 'n1');
+    store.dispose();
+  });
+
+  test('Schedules deep link switches tab after login', () async {
+    SharedPreferences.setMockInitialValues({});
+    final batchCalls = <String>[];
+    final store = AppStore(
+      apiClient:
+          ApiClient(baseUrl: '', token: '', httpClient: deepLinkClient(batchCalls)),
+      platformBridge: _FakePlatform(),
+      wsFactory: (_) => _FakeWsChannel(),
+    );
+    await store.init(
+      defaultWebOrigin: 'http://localhost:8080',
+      initialUri: Uri.parse('http://localhost:8080/?tab=schedules'),
+    );
+    await store.connectWithToken(url: 'http://localhost:8080', token: 'tok');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(store.activeTab, AppTab.schedules);
+    store.dispose();
+  });
+
+  testWidgets('Settings page hides feishu entry when channel disabled',
+      (tester) async {
+    final store = AppStore(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        token: 'tok',
+        httpClient: MockClient((_) async => http.Response('{}', 200)),
+      ),
+      platformBridge: _FakePlatform(),
+    );
+    store.connectionStatus = ConnectionStatus.connected;
+    store.activeTab = AppTab.settings;
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(DinglinApp(store: store));
+    await tester.pump();
+    expect(find.text('飞书'), findsNothing);
+    expect(find.text('飞书转发'), findsNothing);
+    expect(find.byTooltip('测试飞书推送'), findsNothing);
+    store.dispose();
+  });
+
+  testWidgets('Web settings triggers feishu test push', (tester) async {
+    var testCalls = 0;
+    final store = AppStore(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        token: 'tok',
+        httpClient: MockClient((req) async {
+          if (req.url.path == '/api/v1/channels/feishu/test') {
+            testCalls++;
+            return http.Response(jsonEncode({'ok': true}), 200);
+          }
+          return http.Response('{}', 200);
+        }),
+      ),
+      platformBridge: _FakePlatform(),
+    );
+    store.channels = const DinglinChannels(feishuEnabled: true);
+    store.connectionStatus = ConnectionStatus.connected;
+    store.activeTab = AppTab.settings;
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(DinglinApp(store: store));
+    await tester.pump();
+    expect(find.text('飞书'), findsOneWidget);
+    final button = find.byTooltip('测试飞书推送');
+    expect(button, findsOneWidget);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(testCalls, 1);
+    expect(store.toastMessage, '飞书测试推送已发送');
+    store.dispose();
+  });
+
+  testWidgets('Android settings shows feishu row and triggers test push',
+      (tester) async {
+    var testCalls = 0;
+    final store = AppStore(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        token: 'tok',
+        httpClient: MockClient((req) async {
+          if (req.url.path == '/api/v1/channels/feishu/test') {
+            testCalls++;
+            return http.Response(jsonEncode({'ok': true}), 200);
+          }
+          return http.Response('{}', 200);
+        }),
+      ),
+      platformBridge: _FakePlatform(keepAliveSupported: true),
+    );
+    store.channels = const DinglinChannels(feishuEnabled: true);
+    store.connectionStatus = ConnectionStatus.connected;
+    store.activeTab = AppTab.settings;
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(DinglinApp(store: store));
+    await tester.pump();
+    expect(find.text('飞书转发'), findsOneWidget);
+    expect(find.text('已启用'), findsOneWidget);
+    final button = find.byTooltip('测试飞书推送');
+    expect(button, findsOneWidget);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(testCalls, 1);
     store.dispose();
   });
 }

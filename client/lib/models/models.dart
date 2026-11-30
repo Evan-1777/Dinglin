@@ -482,6 +482,21 @@ class DinglinSettings {
   }
 }
 
+/// Read-only push channel availability reported by the gateway.
+@immutable
+class DinglinChannels {
+  const DinglinChannels({required this.feishuEnabled});
+
+  final bool feishuEnabled;
+
+  static const DinglinChannels defaults =
+      DinglinChannels(feishuEnabled: false);
+
+  factory DinglinChannels.fromJson(Map<String, dynamic>? j) {
+    return DinglinChannels(feishuEnabled: j?['feishu_enabled'] == true);
+  }
+}
+
 @immutable
 class SyncEvent {
   const SyncEvent({

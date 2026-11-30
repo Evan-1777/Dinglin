@@ -59,6 +59,14 @@ class PairingCodeResult {
   final int ttlSec;
 }
 
+/// Settings and channel availability resolved from a single settings request.
+class SettingsSnapshot {
+  const SettingsSnapshot({required this.settings, required this.channels});
+
+  final DinglinSettings settings;
+  final DinglinChannels channels;
+}
+
 class ApiClient {
   ApiClient({
     required String baseUrl,
@@ -428,13 +436,26 @@ class ApiClient {
     });
   }
 
-  Future<DinglinSettings> getSettings() async {
+  Future<SettingsSnapshot> getSettingsSnapshot() async {
     final data = await _request('GET', '/api/v1/settings');
     final raw = data['settings'];
-    if (raw is Map<String, dynamic>) {
-      return DinglinSettings.fromJson(raw);
-    }
-    return DinglinSettings.defaults;
+    final channelsRaw = data['channels'];
+    return SettingsSnapshot(
+      settings: raw is Map<String, dynamic>
+          ? DinglinSettings.fromJson(raw)
+          : DinglinSettings.defaults,
+      channels: channelsRaw is Map<String, dynamic>
+          ? DinglinChannels.fromJson(channelsRaw)
+          : DinglinChannels.defaults,
+    );
+  }
+
+  Future<DinglinSettings> getSettings() async {
+    return (await getSettingsSnapshot()).settings;
+  }
+
+  Future<void> testFeishuPush() async {
+    await _request('POST', '/api/v1/channels/feishu/test');
   }
 
   Future<DinglinSettings> updateSettings(DinglinSettings settings) async {
