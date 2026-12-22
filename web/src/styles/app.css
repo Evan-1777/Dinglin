@@ -472,13 +472,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   inset: 0;
   z-index: var(--ui-z-index-modal);
   background: var(--ui-glass-surface);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--ui-space-4);
 }
 .modal-card {
-  width: 100%;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--ui-z-index-modal);
+  width: calc(100% - 2 * var(--ui-space-4));
   max-width: 520px;
   max-height: min(88vh, 760px);
   overflow-y: auto;
@@ -819,6 +820,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   .countdown-focus { margin: var(--ui-space-3); }
   .schedule-groups { padding: 0 var(--ui-space-3) var(--ui-space-8); }
   .schedule-row { flex-wrap: wrap; gap: var(--ui-space-2); }
+  .schedule-actions { flex-basis: 100%; justify-content: flex-end; }
   .schedule-readout { width: 72px; font-size: var(--ui-font-size-lg); }
 }
 @media (max-width: 599px), (any-pointer: coarse) {

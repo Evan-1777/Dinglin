@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Switch } from 'radix-ui';
 import { RefreshCw, Volume2 } from 'lucide-react';
-import type { DinglinSettings, ThemePreference } from '@/domain/models';
+import type { ThemePreference } from '@/domain/models';
 import { hhmmSchema } from '@/domain/validation';
 import { appStore, useAppStore } from '@/state/appStore';
 import { useThemePreference } from '@/theme/ThemeProvider';
@@ -16,40 +16,16 @@ export function SettingsView() {
   const state = useAppStore();
   const { preference, setPreference } = useThemePreference();
   const { showToast } = useToast();
-  const [draft, setDraft] = useState<DinglinSettings>(state.settings);
-  const [dndErrors, setDndErrors] = useState<{ dnd_start?: string; dnd_end?: string }>({});
+  const [invalidTimes, setInvalidTimes] = useState<{ dnd_start?: string; dnd_end?: string }>({});
+  const draft = { ...state.settings, ...state.savingSettings, ...state.pendingSettings };
   const [permission, setPermission] = useState(() => notificationPermission());
-  const [saved, setSaved] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const ringerRef = useRef<AudioRinger | null>(null);
 
-  useEffect(() => { setDraft(state.settings); }, [state.settings]);
-
-  useEffect(() => {
-    if (JSON.stringify(draft) === JSON.stringify(state.settings)) return;
-    if (draft.dnd_enabled && (dndErrors.dnd_start || dndErrors.dnd_end)) return;
-    const timer = window.setTimeout(async () => {
-      const patch: Partial<DinglinSettings> = {};
-      (Object.keys(draft) as (keyof DinglinSettings)[]).forEach((k) => {
-        if (draft[k] !== state.settings[k]) (patch as Record<string, unknown>)[k] = draft[k];
-      });
-      if (!Object.keys(patch).length) return;
-      try {
-        const updated = await appStore.saveSettingsDelta(patch);
-        setDraft(updated);
-        setSaved(true);
-        window.setTimeout(() => setSaved(false), 1800);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : '保存失败', 'danger');
-      }
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [draft, state.settings, dndErrors, showToast]);
-
   const updateDndTime = (key: 'dnd_start' | 'dnd_end', value: string) => {
-    setDraft((prev) => ({ ...prev, [key]: value }));
-    if (hhmmSchema.safeParse(value).success) setDndErrors((p) => ({ ...p, [key]: undefined }));
-    else setDndErrors((p) => ({ ...p, [key]: '格式 HH:MM' }));
+    const valid = hhmmSchema.safeParse(value).success;
+    setInvalidTimes((prev) => ({ ...prev, [key]: valid ? undefined : value }));
+    if (valid) appStore.editSettings({ [key]: value });
   };
 
   const enableNotifications = async () => {
@@ -113,7 +89,7 @@ export function SettingsView() {
             <label className="toggle-line grow" style={{ padding: 0 }}>
               <span>启用免打扰</span>
               <Switch.Root className="ui-switch" checked={draft.dnd_enabled} aria-label="启用免打扰"
-                onCheckedChange={(v) => setDraft((p) => ({ ...p, dnd_enabled: v }))}>
+                onCheckedChange={(v) => appStore.editSettings({ dnd_enabled: v })}>
                 <Switch.Thumb className="ui-switch-thumb" />
               </Switch.Root>
             </label>
@@ -122,18 +98,18 @@ export function SettingsView() {
             <div className="settings-line">
               <div className="field" style={{ width: 110 }}>
                 <label className="field-label" htmlFor="dnd-start">开始</label>
-                <input id="dnd-start" className="input mono tabular-nums" aria-label="免打扰开始时间" value={draft.dnd_start}
-                  aria-invalid={Boolean(dndErrors.dnd_start)}
+                <input id="dnd-start" className="input mono tabular-nums" aria-label="免打扰开始时间" value={invalidTimes.dnd_start ?? draft.dnd_start}
+                  aria-invalid={invalidTimes.dnd_start !== undefined}
                   onChange={(e) => updateDndTime('dnd_start', e.target.value)} />
-                {dndErrors.dnd_start && <span className="field-error">{dndErrors.dnd_start}</span>}
+                {invalidTimes.dnd_start !== undefined && <span className="field-error">格式 HH:MM</span>}
               </div>
               <span className="muted">—</span>
               <div className="field" style={{ width: 110 }}>
                 <label className="field-label" htmlFor="dnd-end">结束</label>
-                <input id="dnd-end" className="input mono tabular-nums" aria-label="免打扰结束时间" value={draft.dnd_end}
-                  aria-invalid={Boolean(dndErrors.dnd_end)}
+                <input id="dnd-end" className="input mono tabular-nums" aria-label="免打扰结束时间" value={invalidTimes.dnd_end ?? draft.dnd_end}
+                  aria-invalid={invalidTimes.dnd_end !== undefined}
                   onChange={(e) => updateDndTime('dnd_end', e.target.value)} />
-                {dndErrors.dnd_end && <span className="field-error">{dndErrors.dnd_end}</span>}
+                {invalidTimes.dnd_end !== undefined && <span className="field-error">格式 HH:MM</span>}
               </div>
             </div>
           )}
@@ -143,7 +119,7 @@ export function SettingsView() {
           <div className="row gap-2">
             <h2 className="section-title">调度与留存</h2>
             <div className="grow" />
-            {saved && <span className="saved-indicator" role="status">已保存</span>}
+            {state.settingsSaved && <span className="saved-indicator" role="status">已保存</span>}
           </div>
           <PrecisionSlider
             label="默认延后时长"
@@ -154,7 +130,7 @@ export function SettingsView() {
             inputMin={1}
             inputMax={1440}
             unit=" 分钟"
-            onChange={(v) => setDraft((p) => ({ ...p, default_snooze_minutes: v }))}
+            onChange={(v) => appStore.editSettings({ default_snooze_minutes: v })}
           />
           <PrecisionSlider
             label="历史保留天数"
@@ -165,7 +141,7 @@ export function SettingsView() {
             inputMin={1}
             inputMax={3650}
             unit=" 天"
-            onChange={(v) => setDraft((p) => ({ ...p, retention_days: v }))}
+            onChange={(v) => appStore.editSettings({ retention_days: v })}
           />
         </section>
       </div>

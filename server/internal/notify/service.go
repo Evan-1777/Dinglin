@@ -491,8 +491,8 @@ func (s *Service) ClearRead(ctx context.Context, sourceID string) (int64, error)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	query := `DELETE FROM notifications WHERE status != ?`
-	args := []any{domain.NotificationStatusUnread}
+	query := `DELETE FROM notifications WHERE status = ?`
+	args := []any{domain.NotificationStatusRead}
 	if sourceID != "" {
 		query += ` AND source_id = ?`
 		args = append(args, sourceID)

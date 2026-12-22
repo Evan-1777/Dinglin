@@ -476,7 +476,7 @@ async function main() {
     await pressKey(page, 'j', 'KeyJ', 74);
     await pressKey(page, 'k', 'KeyK', 75);
     await pressKey(page, '/', 'Slash', 191);
-    await waitFor(async () => (await page.eval("Boolean(document.querySelector('input[aria-label=\"搜索通知\"])')")), 'search shortcut', 5000);
+    await waitFor(async () => (await page.eval("Boolean(document.querySelector('input[aria-label=\"搜索通知\"]'))")), 'search shortcut', 5000);
     await clickText(page, '切换至深色外观');
     if (!(await page.eval('window.__e2e.darkRoot()'))) throw new Error('dark appearance not applied');
     await clickText(page, '切换至浅色外观');

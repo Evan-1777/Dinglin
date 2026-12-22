@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Switch } from 'radix-ui';
-import { BellRing, Pause, Pencil, Play, Plus, RotateCcw, Timer, Trash2 } from 'lucide-react';
+import { AlarmClockPlus, BellOff, BellRing, Pause, Pencil, Play, Plus, RotateCcw, Timer, Trash2 } from 'lucide-react';
 import type { DinglinSchedule, ScheduleKind } from '@/domain/models';
 import { describeCron } from '@/domain/cron';
 import { countdownRemainingSec, formatAbsolute, formatHms } from '@/domain/time';
@@ -53,9 +53,23 @@ export function SchedulesView() {
     catch (err) { showToast(err instanceof Error ? err.message : '操作失败', 'danger'); }
   };
 
-  const countdownAction = (action: 'start' | 'pause' | 'reset') => {
-    if (!focusCountdown) return;
-    void run(() => appStore.countdownAction(focusCountdown.id, action));
+  const countdownControls = (timer: DinglinSchedule, inline = false) => {
+    const running = timer.state === 'active';
+    const resume = timer.state === 'paused' && (timer.remaining_sec ?? 0) < (timer.duration_sec ?? 0);
+    const action = running ? 'pause' : resume ? 'resume' : 'start';
+    const label = running ? '暂停' : resume ? '继续' : '开始';
+    const target = inline ? `倒计时 ${timer.title}` : '倒计时';
+    return (
+      <>
+        <IconActionButton ariaLabel={label + target}
+          onClick={() => void run(() => appStore.countdownAction(timer.id, action))}>
+          {running ? <Pause size={16} strokeWidth={1.75} /> : <Play size={16} strokeWidth={1.75} />}
+        </IconActionButton>
+        <IconActionButton ariaLabel={`重置${target}`} onClick={() => void run(() => appStore.countdownAction(timer.id, 'reset'))}>
+          <RotateCcw size={16} strokeWidth={1.75} />
+        </IconActionButton>
+      </>
+    );
   };
 
   const remaining = focusCountdown ? countdownRemainingSec(focusCountdown, now) : 0;
@@ -92,13 +106,7 @@ export function SchedulesView() {
                 <div className="countdown-focus-bar"><span style={{ width: `${progress}%` }} /></div>
               </div>
               <div className="countdown-focus-time tabular-nums">{formatHms(remaining)}</div>
-              <IconActionButton ariaLabel={focusCountdown.state === 'paused' ? '开始倒计时' : '暂停倒计时'}
-                onClick={() => countdownAction(focusCountdown.state === 'paused' ? 'start' : 'pause')}>
-                {focusCountdown.state === 'paused' ? <Play size={16} strokeWidth={1.75} /> : <Pause size={16} strokeWidth={1.75} />}
-              </IconActionButton>
-              <IconActionButton ariaLabel="重置倒计时" onClick={() => countdownAction('reset')}>
-                <RotateCcw size={16} strokeWidth={1.75} />
-              </IconActionButton>
+              {countdownControls(focusCountdown)}
             </div>
           </div>
         )}
@@ -130,7 +138,20 @@ export function SchedulesView() {
                           <div className="field-hint truncate">{subtitle}</div>
                         </div>
                         <div className="schedule-actions">
-                          {sc.kind !== 'countdown' && (
+                          {sc.state === 'ringing' ? (
+                            <>
+                              <IconActionButton ariaLabel={`延后 ${sc.title} ${sc.snooze_minutes} 分钟`}
+                                onClick={() => void run(() => appStore.snoozeSchedule(sc.id, sc.snooze_minutes))}>
+                                <AlarmClockPlus size={15} strokeWidth={1.75} />
+                              </IconActionButton>
+                              <IconActionButton ariaLabel={`停止闹钟 ${sc.title}`}
+                                onClick={() => void run(() => appStore.dismissSchedule(sc.id))}>
+                                <BellOff size={15} strokeWidth={1.75} />
+                              </IconActionButton>
+                            </>
+                          ) : sc.kind === 'countdown' ? (
+                            sc.id !== focusCountdown?.id && countdownControls(sc, true)
+                          ) : (
                             <Switch.Root
                               className="ui-switch"
                               checked={sc.enabled}

@@ -154,7 +154,7 @@ export class ApiClient {
     return this.request<{ schedule: DinglinSchedule }>('POST', `/api/v1/schedules/${encodeURIComponent(id)}/dismiss`).then((d) => d.schedule);
   }
 
-  countdownAction(id: string, action: 'start' | 'pause' | 'reset') {
+  countdownAction(id: string, action: 'start' | 'resume' | 'pause' | 'reset') {
     return this.request<{ schedule: DinglinSchedule }>('POST', `/api/v1/schedules/${encodeURIComponent(id)}/action`, { body: { action } }).then((d) => d.schedule);
   }
 

@@ -122,7 +122,10 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
     };
     if (kind === 'countdown') {
       payload.duration_sec = durationSec;
-      payload.auto_start = autoStart;
+      if (!editing) {
+        payload.auto_start = autoStart;
+        payload.enabled = autoStart;
+      }
     } else if (scheduleType === 'once') {
       const d = new Date(fireAt);
       payload.fire_at = Number.isNaN(d.getTime()) ? '' : d.toISOString();
@@ -288,12 +291,14 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                   </div>
                 ))}
                 {errors.duration_sec && <span className="field-error">{errors.duration_sec}</span>}
-                <label className="toggle-line" style={{ gridColumn: '1 / -1' }}>
-                  <span>创建后立即开始</span>
-                  <Switch.Root className="ui-switch" checked={autoStart} onCheckedChange={setAutoStart} aria-label="创建后立即开始">
-                    <Switch.Thumb className="ui-switch-thumb" />
-                  </Switch.Root>
-                </label>
+                {!editing && (
+                  <label className="toggle-line" style={{ gridColumn: '1 / -1' }}>
+                    <span>创建后立即开始</span>
+                    <Switch.Root className="ui-switch" checked={autoStart} onCheckedChange={setAutoStart} aria-label="创建后立即开始">
+                      <Switch.Thumb className="ui-switch-thumb" />
+                    </Switch.Root>
+                  </label>
+                )}
               </div>
             )}
 

@@ -1,3 +1,4 @@
+import { IconButton } from '@radix-ui/themes';
 import { useMemo, useRef, useState } from 'react';
 import { DropdownMenu } from 'radix-ui';
 import { ListChecks, MoreHorizontal, Search, X } from 'lucide-react';
@@ -21,7 +22,6 @@ export function InboxView() {
   const [query, setQuery] = useState('');
   const [multi, setMulti] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [mobileDetail, setMobileDetail] = useState(false);
   const [confirmAction, setConfirmAction] = useState<null | { kind: 'single' | 'bulk' | 'clear'; id?: string }>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -36,7 +36,7 @@ export function InboxView() {
     return true;
   }), [state.notifications, state.selectedSourceId, filter, query]);
 
-  const selected = items.find((n) => n.id === state.selectedNotificationId) ?? null;
+  const selected = state.notifications.find((n) => n.id === state.selectedNotificationId) ?? null;
   const sourceById = useMemo(() => new Map(state.sources.map((s) => [s.id, s])), [state.sources]);
   const activeSource = state.selectedSourceId ? sourceById.get(state.selectedSourceId) : undefined;
   const filtered = filter !== 'all' || Boolean(query.trim()) || Boolean(state.selectedSourceId);
@@ -48,7 +48,6 @@ export function InboxView() {
 
   const selectItem = (id: string) => {
     appStore.setSelectedNotification(id);
-    setMobileDetail(true);
     const item = state.notifications.find((n) => n.id === id);
     if (item?.status === 'unread') void run(() => appStore.markNotificationRead(id, true), '');
   };
@@ -81,8 +80,7 @@ export function InboxView() {
     onDelete: () => { if (selected) setConfirmAction({ kind: 'single', id: selected.id }); },
     onSearch: () => { setSearchOpen(true); window.setTimeout(() => searchRef.current?.focus(), 0); },
     onEscape: () => {
-      if (mobileDetail) setMobileDetail(false);
-      else if (multi) exitMulti();
+      if (multi) exitMulti();
       else appStore.setSelectedNotification(null);
     },
   });
@@ -146,7 +144,7 @@ export function InboxView() {
           </IconActionButton>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
-              <IconActionButton ariaLabel="更多操作" onClick={() => {}}><MoreHorizontal size={16} strokeWidth={1.75} /></IconActionButton>
+              <IconButton className="icon-action" variant="ghost" color="gray" aria-label="更多操作" title="更多操作"><MoreHorizontal size={16} strokeWidth={1.75} /></IconButton>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="menu-content glass-surface" align="end" sideOffset={6}>
@@ -158,7 +156,7 @@ export function InboxView() {
         </div>
       </div>
 
-      <div className={`inbox-split ${mobileDetail ? 'show-detail' : ''}`}>
+      <div className={`inbox-split ${selected ? 'show-detail' : ''}`}>
         <div className="inbox-list-pane">
           <NotificationList
             items={items}
@@ -185,8 +183,8 @@ export function InboxView() {
             settings={state.settings}
             receipts={selected ? state.receiptsByNotification[selected.id] ?? [] : []}
             unreadCount={state.notifications.filter((n) => n.status === 'unread').length}
-            drillDown={mobileDetail}
-            onBack={() => setMobileDetail(false)}
+            drillDown={Boolean(selected)}
+            onBack={() => appStore.setSelectedNotification(null)}
             onToggleRead={(id, read) => void run(() => appStore.markNotificationRead(id, read), '')}
             onDelete={(id) => setConfirmAction({ kind: 'single', id })}
           />
@@ -210,7 +208,7 @@ export function InboxView() {
         open={confirmAction !== null}
         onOpenChange={(open) => { if (!open) setConfirmAction(null); }}
         title={confirmAction?.kind === 'clear' ? '清空已读通知' : confirmAction?.kind === 'bulk' ? `删除 ${selectedIds.size} 项通知` : '删除通知'}
-        description={confirmAction?.kind === 'clear' ? '当前范围内的已读通知将被永久移除。' : '所选通知将被永久移除，无法恢复。'}
+        description={confirmAction?.kind === 'clear' ? `${activeSource ? '来源「' + activeSource.name + '」' : '全部来源'}的已读通知将被永久移除。搜索和列表筛选不影响清空范围。` : '所选通知将被永久移除，无法恢复。'}
         confirmLabel={confirmAction?.kind === 'clear' ? '清空已读' : confirmAction?.kind === 'bulk' ? '删除通知' : '删除通知'}
         onConfirm={confirm}
       />

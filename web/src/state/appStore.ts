@@ -47,6 +47,9 @@ export interface AppState {
   sources: DinglinSource[];
   devices: DinglinDevice[];
   settings: DinglinSettings;
+  pendingSettings?: Partial<DinglinSettings>;
+  savingSettings?: Partial<DinglinSettings>;
+  settingsSaved?: boolean;
   channels: DinglinChannels;
   receiptsByNotification: Record<string, DinglinReceipt[]>;
   selectedNotificationId: string | null;
@@ -84,6 +87,7 @@ export class AppStore {
   private search: string;
   private replaceState: (url: string) => void;
   private realtimeEnabled: boolean;
+  private settingsTimer?: number;
   onNotice?: (message: string, tone?: 'info' | 'success' | 'danger') => void;
 
   constructor(options: AppStoreOptions = {}) {
@@ -127,8 +131,15 @@ export class AppStore {
 
   getState = () => this.state;
 
-  private setState(patch: Partial<AppState>) {
-    this.state = { ...this.state, ...patch };
+  private setState(patch: Partial<Omit<AppState, 'ringingAlarm'>>) {
+    if (patch.schedules) {
+      const ringingAlarm = patch.schedules.find((s) => s.kind === 'alarm' && s.state === 'ringing') ?? null;
+      if (ringingAlarm && !this.state.ringingAlarm) this.ringer.startLoop();
+      if (!ringingAlarm && this.state.ringingAlarm) this.ringer.stopLoop();
+      this.state = { ...this.state, ...patch, ringingAlarm };
+    } else {
+      this.state = { ...this.state, ...patch };
+    }
     this.listeners.forEach((fn) => fn());
   }
 
@@ -147,7 +158,7 @@ export class AppStore {
   }
 
   setSelectedSource(id: string | null) {
-    this.setState({ selectedSourceId: id, view: id ? 'inbox' : this.state.view });
+    this.setState({ selectedSourceId: id, selectedNotificationId: null, view: id ? 'inbox' : this.state.view });
   }
 
   toggleSidebar() {
@@ -202,9 +213,9 @@ export class AppStore {
   }
 
   disconnect() {
+    window.clearTimeout(this.settingsTimer);
     this.sync?.stop();
     this.sync = null;
-    this.ringer.stopLoop();
     writeStorage(STORAGE_KEYS.authToken, '');
     writeStorage(STORAGE_KEYS.deviceId, '');
     this.setState({
@@ -212,13 +223,15 @@ export class AppStore {
       connectionStatus: 'disconnected',
       token: '',
       deviceId: '',
+      pendingSettings: undefined,
+      savingSettings: undefined,
+      settingsSaved: false,
       notifications: [],
       schedules: [],
       sources: [],
       devices: [],
       receiptsByNotification: {},
       selectedNotificationId: null,
-      ringingAlarm: null,
       lastSeq: 0,
     });
     writeStorage(STORAGE_KEYS.lastSeq, '');
@@ -320,7 +333,7 @@ export class AppStore {
       case 'notifications.read_all': {
         const sourceId = p.source_id ? String(p.source_id) : null;
         this.setState({
-          notifications: this.state.notifications.map((n) => (!sourceId || n.source_id === sourceId) ? { ...n, status: 'read' } : n),
+          notifications: this.state.notifications.map((n) => n.status === 'unread' && (!sourceId || n.source_id === sourceId) ? { ...n, status: 'read' } : n),
         });
         break;
       }
@@ -342,9 +355,7 @@ export class AppStore {
       }
       case 'notifications.cleared_read': {
         const sourceId = p.source_id ? String(p.source_id) : null;
-        this.setState({
-          notifications: this.state.notifications.filter((n) => n.status !== 'read' || (sourceId && n.source_id !== sourceId)),
-        });
+        this.removeNotifications((n) => n.status === 'read' && (!sourceId || n.source_id === sourceId));
         break;
       }
       case 'receipt.created': {
@@ -373,20 +384,12 @@ export class AppStore {
         const schedules = exists
           ? this.state.schedules.map((s) => s.id === sc.id ? sc : s)
           : [...this.state.schedules, sc];
-        const ringing = sc.kind === 'alarm' && sc.state === 'ringing' ? sc
-          : this.state.ringingAlarm?.id === sc.id ? null : this.state.ringingAlarm;
-        if (ringing) this.ringer.startLoop(); else this.ringer.stopLoop();
-        this.setState({ schedules, ringingAlarm: ringing });
+        this.setState({ schedules });
         break;
       }
       case 'schedule.delete': {
         const id = String(p.id ?? raw.entity_id);
-        const wasRinging = this.state.ringingAlarm?.id === id;
-        this.setState({
-          schedules: this.state.schedules.filter((s) => s.id !== id),
-          ringingAlarm: wasRinging ? null : this.state.ringingAlarm,
-        });
-        if (wasRinging) this.ringer.stopLoop();
+        this.setState({ schedules: this.state.schedules.filter((s) => s.id !== id) });
         break;
       }
       case 'device.test':
@@ -397,66 +400,74 @@ export class AppStore {
     }
   }
 
-  private async optimisticNotifications<T>(
-    mutate: (items: DinglinNotification[]) => DinglinNotification[],
+  private async optimisticStatus<T>(
+    matches: (n: DinglinNotification) => boolean,
+    status: NotificationStatus,
     action: () => Promise<T>,
   ): Promise<T> {
-    const backup = this.state.notifications;
-    this.setState({ notifications: mutate(backup) });
+    const originals = new Map<DinglinNotification, DinglinNotification>();
+    this.setState({
+      notifications: this.state.notifications.map((n) => {
+        if (!matches(n) || n.status === status) return n;
+        const updated = { ...n, status };
+        originals.set(updated, n);
+        return updated;
+      }),
+    });
     try {
       return await action();
     } catch (err) {
-      this.setState({ notifications: backup });
+      // A sync event or a later edit replaces the object and takes precedence.
+      this.setState({ notifications: this.state.notifications.map((n) => originals.get(n) ?? n) });
       throw err;
     }
   }
 
   async markNotificationRead(id: string, read: boolean) {
-    const status: NotificationStatus = read ? 'read' : 'unread';
-    return this.optimisticNotifications(
-      (list) => list.map((n) => n.id === id ? { ...n, status } : n),
-      () => this.api.batchNotifications(read ? 'read' : 'unread', [id]),
-    );
+    return this.batchNotifications(read ? 'read' : 'unread', [id]);
+  }
+
+  private removeNotifications(matches: (n: DinglinNotification) => boolean) {
+    const notifications = this.state.notifications.filter((n) => !matches(n));
+    const selected = this.state.selectedNotificationId;
+    this.setState({
+      notifications,
+      selectedNotificationId: notifications.some((n) => n.id === selected) ? selected : null,
+    });
   }
 
   async deleteNotification(id: string) {
-    return this.optimisticNotifications(
-      (list) => list.filter((n) => n.id !== id),
-      async () => {
-        await this.api.deleteNotification(id);
-        if (this.state.selectedNotificationId === id) this.setState({ selectedNotificationId: null });
-      },
-    );
+    await this.api.deleteNotification(id);
+    this.removeNotifications((n) => n.id === id);
   }
 
   async batchNotifications(action: 'read' | 'unread' | 'delete', ids: string[]) {
     const idSet = new Set(ids);
-    return this.optimisticNotifications(
-      (list) => action === 'delete'
-        ? list.filter((n) => !idSet.has(n.id))
-        : list.map((n) => idSet.has(n.id) ? { ...n, status: action === 'read' ? 'read' : 'unread' } : n),
-      () => this.api.batchNotifications(action, ids),
-    );
+    const matches = (n: DinglinNotification) => idSet.has(n.id);
+    if (action === 'delete') {
+      const result = await this.api.batchNotifications(action, ids);
+      this.removeNotifications(matches);
+      return result;
+    }
+    return this.optimisticStatus(matches, action, () => this.api.batchNotifications(action, ids));
   }
 
   async markAllRead() {
     const sourceId = this.state.selectedSourceId ?? undefined;
-    const backup = this.state.notifications;
-    this.setState({
-      notifications: backup.map((n) => (!sourceId || n.source_id === sourceId) ? { ...n, status: 'read' } : n),
-    });
-    try { return await this.api.markAllRead(sourceId); }
-    catch (err) { this.setState({ notifications: backup }); throw err; }
+    return this.optimisticStatus(
+      (n) => n.status === 'unread' && (!sourceId || n.source_id === sourceId),
+      'read',
+      () => this.api.markAllRead(sourceId),
+    );
   }
 
   async clearRead() {
     const sourceId = this.state.selectedSourceId ?? undefined;
-    const backup = this.state.notifications;
-    this.setState({
-      notifications: backup.filter((n) => n.status !== 'read' || (sourceId && n.source_id !== sourceId)),
-    });
-    try { return await this.api.clearRead(sourceId); }
-    catch (err) { this.setState({ notifications: backup }); throw err; }
+    const targets = new Set(this.state.notifications.filter((n) =>
+      n.status === 'read' && (!sourceId || n.source_id === sourceId)));
+    const result = await this.api.clearRead(sourceId);
+    this.removeNotifications((n) => targets.has(n));
+    return result;
   }
 
   async submitReceipt(id: string, actionId: string, snoozeMinutes?: number, payload?: Record<string, unknown>) {
@@ -503,25 +514,17 @@ export class AppStore {
 
   async snoozeSchedule(id: string, minutes?: number) {
     const sc = await this.api.snoozeSchedule(id, minutes);
-    this.setState({
-      schedules: this.state.schedules.map((s) => s.id === id ? sc : s),
-      ringingAlarm: this.state.ringingAlarm?.id === id ? null : this.state.ringingAlarm,
-    });
-    if (this.state.ringingAlarm === null) this.ringer.stopLoop();
+    this.setState({ schedules: this.state.schedules.map((s) => s.id === id ? sc : s) });
     return sc;
   }
 
   async dismissSchedule(id: string) {
     const sc = await this.api.dismissSchedule(id);
-    this.setState({
-      schedules: this.state.schedules.map((s) => s.id === id ? sc : s),
-      ringingAlarm: this.state.ringingAlarm?.id === id ? null : this.state.ringingAlarm,
-    });
-    if (this.state.ringingAlarm === null) this.ringer.stopLoop();
+    this.setState({ schedules: this.state.schedules.map((s) => s.id === id ? sc : s) });
     return sc;
   }
 
-  async countdownAction(id: string, action: 'start' | 'pause' | 'reset') {
+  async countdownAction(id: string, action: 'start' | 'resume' | 'pause' | 'reset') {
     const sc = await this.api.countdownAction(id, action);
     this.setState({ schedules: this.state.schedules.map((s) => s.id === id ? sc : s) });
     return sc;
@@ -570,13 +573,53 @@ export class AppStore {
 
   async testFeishu() { return this.api.testFeishu(); }
 
+  editSettings(patch: Partial<DinglinSettings>) {
+    this.setState({ pendingSettings: { ...this.state.pendingSettings, ...patch }, settingsSaved: false });
+    this.scheduleSettingsSave();
+  }
+
+  private scheduleSettingsSave() {
+    window.clearTimeout(this.settingsTimer);
+    if (this.state.savingSettings) return;
+    this.settingsTimer = window.setTimeout(() => void this.flushSettings(), 500);
+  }
+
+  private async flushSettings() {
+    const { pendingSettings, settings } = this.state;
+    if (!pendingSettings) return;
+    const delta = { ...pendingSettings };
+    for (const key of Object.keys(delta) as (keyof DinglinSettings)[]) {
+      if (delta[key] === settings[key]) delete delta[key];
+    }
+    if (!Object.keys(delta).length) {
+      this.setState({ pendingSettings: undefined });
+      return;
+    }
+    this.setState({ pendingSettings: undefined, savingSettings: delta });
+    let saved = false;
+    try {
+      await this.saveSettingsDelta(delta);
+      saved = true;
+    } catch (err) {
+      if (this.state.savingSettings === delta) {
+        this.onNotice?.(err instanceof Error ? err.message : '保存失败', 'danger');
+      }
+    }
+    if (this.state.savingSettings !== delta) return;
+    this.setState({ savingSettings: undefined, settingsSaved: saved && !this.state.pendingSettings });
+    if (this.state.pendingSettings) this.scheduleSettingsSave();
+    else if (saved) this.settingsTimer = window.setTimeout(() => this.setState({ settingsSaved: false }), 1800);
+  }
+
   async saveSettingsDelta(patch: Partial<DinglinSettings>) {
+    const { token, serverUrl } = this.state;
     const settings = await this.api.updateSettings(patch);
-    this.setState({ settings });
+    if (this.state.token === token && this.state.serverUrl === serverUrl) this.setState({ settings });
     return settings;
   }
 
   dispose() {
+    window.clearTimeout(this.settingsTimer);
     this.sync?.stop();
     this.ringer.stopLoop();
   }
