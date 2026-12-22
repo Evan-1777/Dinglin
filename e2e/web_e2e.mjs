@@ -11,7 +11,8 @@ const args = process.argv.slice(2);
 const opt = {
   headless: args.includes('--headless'),
   serverBin: valueOf('--server-bin'),
-  webDist: valueOf('--web-dist') || 'client/build/web',
+  webDist: valueOf('--web-dist') || 'web/dist',
+  chromeBin: valueOf('--chrome-bin'),
   keep: args.includes('--keep'),
 };
 
@@ -142,94 +143,98 @@ class CDP {
   }
 
   close() {
-    try {
-      this.ws.close();
-    } catch (_) {
-      // ignore
-    }
+    try { this.ws.close(); } catch (_) { /* ignore */ }
   }
 }
 
 function helpersFunction() {
   window.__e2e = {
-    deepAll() {
-      const out = [];
-      const walk = (node) => {
-        const els = node.querySelectorAll ? node.querySelectorAll('*') : [];
-        for (const el of els) {
-          out.push(el);
-          if (el.shadowRoot) walk(el.shadowRoot);
-        }
-      };
-      walk(document);
-      return out;
+    all() {
+      return Array.from(document.querySelectorAll('*'));
+    },
+    visible(el) {
+      if (!el.getBoundingClientRect || !el.getClientRects) return false;
+      if (el.getClientRects().length === 0) return false;
+      const style = getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
     },
     rect(el) {
       const r = el.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
     },
-    texts(text) {
-      const needle = String(text).trim();
+    find(needle) {
       const hits = [];
-      for (const el of window.__e2e.deepAll()) {
-        const label = (el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('placeholder') || '')) || '';
+      for (const el of window.__e2e.all()) {
+        if (!window.__e2e.visible(el)) continue;
+        const label = (el.getAttribute('aria-label') || '').trim();
         const content = (el.textContent || '').trim();
         if (label === needle || content === needle) {
           const box = window.__e2e.rect(el);
-          hits.push({ x: box.x, y: box.y, w: box.w, h: box.h, tag: el.tagName, label, content });
+          const interactive = /^(BUTTON|A|INPUT|SUMMARY)$/.test(el.tagName) || el.getAttribute('role') === 'tab';
+          hits.push({ ...box, tag: el.tagName, label, content, interactive });
         }
       }
-      hits.sort((a, b) => (a.w * a.h) - (b.w * b.h));
-      return hits;
+      hits.sort((a, b) => (a.interactive ? 0 : 1) - (b.interactive ? 0 : 1) || (a.w * a.h) - (b.w * b.h));
+      return hits[0] || null;
     },
-    inputs() {
-      const out = [];
-      for (const el of window.__e2e.deepAll()) {
-        const tag = el.tagName ? el.tagName.toLowerCase() : '';
-        if (tag === 'input' || tag === 'textarea') {
+    locateAndScroll(needle) {
+      const hits = [];
+      let matched = null;
+      for (const el of window.__e2e.all()) {
+        if (!window.__e2e.visible(el)) continue;
+        const label = (el.getAttribute('aria-label') || '').trim();
+        const content = (el.textContent || '').trim();
+        if (label === needle || content === needle) {
           const box = window.__e2e.rect(el);
-          out.push({
-            x: box.x, y: box.y, w: box.w, h: box.h, tag,
-            label: el.getAttribute('aria-label') || '',
-            placeholder: el.placeholder || '',
-            value: el.value || '',
-          });
+          hits.push({ ...box, tag: el.tagName, label, content, interactive: /^(BUTTON|A|INPUT)$/.test(el.tagName) });
+          if (!matched || (hits.at(-1).interactive && !matched.interactive)) matched = el;
         }
       }
-      return out;
+      hits.sort((a, b) => (a.interactive ? 0 : 1) - (b.interactive ? 0 : 1) || (a.w * a.h) - (b.w * b.h));
+      const chosen = hits[0];
+      const target = matched;
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center', inline: 'center' });
+      return chosen || null;
     },
     hasAny(text) {
       const needle = String(text);
-      return window.__e2e.deepAll().some((el) => {
-        const label = (el.getAttribute && (el.getAttribute('aria-label') || '')) || '';
+      return window.__e2e.all().some((el) => {
+        const label = el.getAttribute && el.getAttribute('aria-label') || '';
         const content = el.textContent || '';
         return label.indexOf(needle) >= 0 || content.indexOf(needle) >= 0;
       });
     },
-    hasFlutter() {
-      return window.__e2e.deepAll().some((el) => el.tagName && el.tagName.toLowerCase() === 'flt-glass-pane');
+    detailTitle() {
+      const el = document.querySelector('.detail-title');
+      return el ? el.textContent.trim() : '';
     },
-    clickPlaceholder() {
-      const el = window.__e2e.deepAll().find((e) => e.tagName && e.tagName.toLowerCase() === 'flt-semantics-placeholder');
-      if (!el) return false;
-      const box = window.__e2e.rect(el);
-      el.click();
-      return { x: box.x, y: box.y };
+    darkRoot() {
+      return document.documentElement.classList.contains('dark');
+    },
+    metrics() {
+      const targets = [];
+      const selector = '.mobile-nav-item, .mobile-fab, .icon-action, .btn, .capsule-tab';
+      for (const el of document.querySelectorAll(selector)) {
+        if (!window.__e2e.visible(el)) continue;
+        const r = el.getBoundingClientRect();
+        targets.push({ label: (el.getAttribute('aria-label') || el.textContent || '').trim(), w: Math.round(r.width), h: Math.round(r.height) });
+      }
+      const fab = document.querySelector('.mobile-fab');
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        targets,
+        fabVisible: Boolean(fab && window.__e2e.visible(fab)),
+        mobileNavVisible: Boolean(document.querySelector('.mobile-nav') && window.__e2e.visible(document.querySelector('.mobile-nav'))),
+      };
     },
   };
   return true;
 }
 
-async function boot(page, baseUrl) {
+async function boot(page, url) {
   await page.eval('(' + helpersFunction.toString() + ')()');
-  await waitFor(() => page.eval('window.__e2e && window.__e2e.hasFlutter()'), 'flutter first frame', 40000);
-  await waitFor(async () => {
-    const hit = await page.eval('window.__e2e.clickPlaceholder()');
-    return hit !== false;
-  }, 'semantics placeholder', 20000);
-  await sleep(400);
-  await waitFor(async () => (await page.eval("window.__e2e.texts('设置').length")) > 0, 'app navigation', 20000);
-  log('Flutter app ready at ' + baseUrl);
+  await waitFor(() => page.eval("Boolean(document.querySelector('#root') && document.querySelector('input[aria-label=\"网关地址\"]')) || Boolean(document.querySelector('.app-root'))"), 'react first frame at ' + url, 40000);
 }
 
 async function mouseClick(page, x, y) {
@@ -240,22 +245,36 @@ async function mouseClick(page, x, y) {
 
 async function clickText(page, text, timeoutMs = 15000) {
   const hit = await waitFor(async () => {
-    const hits = await page.eval('window.__e2e.texts(' + JSON.stringify(text) + ')');
-    return hits && hits.length ? hits[0] : false;
-  }, 'clickable text ' + text, timeoutMs);
+    const found = await page.eval('window.__e2e.locateAndScroll(' + JSON.stringify(text) + ')');
+    return found && found.w > 0 && found.h > 0 ? found : false;
+  }, 'clickable target ' + text, timeoutMs);
   await mouseClick(page, hit.x, hit.y);
-  await sleep(250);
+  await sleep(220);
 }
 
-async function typeText(page, text) {
+async function typeInto(page, label, text) {
+  const hit = await waitFor(async () => {
+    const found = await page.eval('window.__e2e.locateAndScroll(' + JSON.stringify(label) + ')');
+    return found && found.w > 0 && found.h > 0 ? found : false;
+  }, 'input ' + label);
+  await mouseClick(page, hit.x, hit.y);
+  await sleep(120);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65 });
   await page.send('Input.insertText', { text });
-  await sleep(150);
+  await sleep(160);
+}
+
+async function pressKey(page, key, code, vk) {
+  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
+  await sleep(120);
 }
 
 async function main() {
   log('workspace ' + WORKSPACE);
   if (!fs.existsSync(path.join(webDist, 'index.html'))) {
-    throw new Error('missing Flutter Web build at ' + webDist + ' (run flutter build web --release)');
+    throw new Error('missing React Web build at ' + webDist + ' (run pnpm build in web/)');
   }
 
   // Mock Feishu webhook with v2 signature verification.
@@ -278,7 +297,6 @@ async function main() {
   const feishuUrl = 'http://127.0.0.1:' + feishuServer.address().port + '/hook';
   log('mock feishu at ' + feishuUrl);
 
-  // Server binary and port.
   const serverPort = await freePort();
   const baseUrl = 'http://127.0.0.1:' + serverPort;
   let serverBin = opt.serverBin ? path.resolve(WORKSPACE, opt.serverBin) : '';
@@ -328,7 +346,6 @@ async function main() {
     }, 'server /healthz', 30000);
     log('server ready at ' + baseUrl);
 
-    // Reuse an existing 9222 Chrome unless headless was requested.
     let pageWs = '';
     if (!opt.headless) {
       try {
@@ -349,8 +366,9 @@ async function main() {
     }
 
     if (!pageWs) {
-      const chromeBin = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
-      if (!chromeBin) throw new Error('Chrome binary not found; set CHROME_BIN');
+      const chromeBin = opt.chromeBin || process.env.CHROME_BIN
+        || ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
+      if (!chromeBin) throw new Error('Chrome binary not found; set CHROME_BIN or --chrome-bin');
       const debugPort = await freePort();
       chromeProfile = path.join(tmpRoot, 'chrome-profile');
       browserProcess = spawn(chromeBin, [
@@ -393,41 +411,25 @@ async function main() {
     await page.send('Network.enable');
     await page.eval('(' + helpersFunction.toString() + ')()');
 
-    // Scenario 1: login through the settings UI.
+    // Scenario 1: gateway connection and Feishu bypass visibility.
     await boot(page, baseUrl);
-    await clickText(page, '设置');
-    if (process.env.E2E_DEBUG) {
-      await sleep(1500);
-      const dump = await page.eval("({url: location.href, inputs: window.__e2e.inputs(), labels: window.__e2e.deepAll().filter(function(e){return e.getAttribute && e.getAttribute('aria-label');}).map(function(e){return e.getAttribute('aria-label');}).slice(0,150), texts: window.__e2e.deepAll().filter(function(e){return e.childElementCount===0;}).map(function(e){return (e.textContent||'').trim();}).filter(Boolean).slice(0,150)})");
-      console.log('[e2e] dump ' + JSON.stringify(dump));
-    }
-    await waitFor(async () => (await page.eval("window.__e2e.inputs().length")) >= 2, 'gateway form');
-    const inputs = await page.eval('window.__e2e.inputs()');
-    log('login inputs: ' + JSON.stringify(inputs));
-    let tokenRect = inputs.find((i) => i.label.indexOf('Master Key') >= 0) || (inputs.length > 1 ? inputs[1] : null);
-    if (!tokenRect) throw new Error('token input not found');
-    await mouseClick(page, tokenRect.x, tokenRect.y);
-    await sleep(250);
-    const focusInfo = await page.eval("(function(){var el=document.activeElement;return el?{tag:el.tagName,value:el.value||'',label:el.getAttribute('aria-label')||'',cls:el.className||''}:null;})()");
-    log('focused element: ' + JSON.stringify(focusInfo));
-    await typeText(page, MASTER_KEY);
-    const afterType = await page.eval("(function(){var el=document.activeElement;return el?{tag:el.tagName,value:el.value||''}:null;})()");
-    log('after insertText: ' + JSON.stringify(afterType));
+    await typeInto(page, '主密钥或设备令牌', MASTER_KEY);
     await clickText(page, '连接');
     await waitFor(async () => (await page.eval("window.__e2e.hasAny('已连接')")), 'connection status', 30000);
-    await waitFor(async () => (await page.eval("window.__e2e.hasAny('飞书')")), 'feishu channel pill', 15000);
+    await clickText(page, '来源与设备');
+    await waitFor(async () => (await page.eval("window.__e2e.hasAny('飞书 Webhook 旁路已启用')")), 'feishu status', 15000);
     log('PASS scenario 1: gateway login and feishu channel visible');
 
-    // Scenario 2: settings one-click feishu test.
+    // Scenario 2: one-click Feishu test with valid HMAC-SHA256 v2 signature.
     await clickText(page, '测试飞书推送');
     const testCard = await waitFor(() => {
       return feishuCards.find((c) => cardTitle(c.payload) === 'Dinglin 飞书推送测试') || false;
     }, 'feishu test card', 15000);
     if (!testCard.signOk) throw new Error('feishu test card signature invalid');
     log('PASS scenario 2: signed feishu test card delivered');
-    await clickText(page, '通知');
 
-    // Scenario 3: inbound webhook notification plus silent filtering.
+    // Scenario 3: inbound webhook notification and silent filtering.
+    await clickText(page, '收件箱');
     const created = await agentApi(baseUrl, 'POST', '/api/v1/sources', {
       name: 'E2E Webhook', slug: 'e2e-hook', kind: 'webhook',
     });
@@ -435,63 +437,75 @@ async function main() {
     const normalRes = await agentApi(baseUrl, 'POST', '/api/v1/webhook/e2e-hook', {
       title: 'E2E 正常通知', body: 'E2E 正文内容', priority: 'normal',
     }, sourceToken);
-    const silentRes = await agentApi(baseUrl, 'POST', '/api/v1/webhook/e2e-hook', {
+    await agentApi(baseUrl, 'POST', '/api/v1/webhook/e2e-hook', {
       title: 'E2E 静默通知', body: '不应转发', priority: 'silent',
     }, sourceToken);
-    const normalId = (normalRes.notification && normalRes.notification.id) || (normalRes.notification && normalRes.notification.ID);
+    const normalId = normalRes?.notification?.id;
     if (!normalId) throw new Error('missing notification id: ' + JSON.stringify(normalRes));
     await waitFor(async () => (await page.eval("window.__e2e.hasAny('E2E 正常通知')")), 'inbox notification', 15000);
-    const normalCard = await waitFor(() => {
-      const found = feishuCards.find((c) => cardTitle(c.payload) === 'E2E 正常通知');
-      return found || false;
-    }, 'feishu normal card', 15000);
+    const normalCard = await waitFor(() => feishuCards.find((c) => cardTitle(c.payload) === 'E2E 正常通知') || false, 'feishu normal card', 15000);
     if (!normalCard.signOk) throw new Error('normal card signature invalid');
     const link = cardLink(normalCard.payload);
     if (link !== baseUrl + '/?notification=' + normalId) {
       throw new Error('unexpected deep link ' + link);
     }
-    await sleep(1200);
+    await sleep(1000);
     if (feishuCards.some((c) => cardTitle(c.payload) === 'E2E 静默通知')) {
       throw new Error('silent notification was forwarded to feishu');
     }
     log('PASS scenario 3: ws inbox render, signed bypass, silent filtered');
 
-    // Scenario 4: deep link from feishu card opens the read notification.
+    // Scenario 4: deep link opens detail and automatically marks notification read.
     await page.send('Page.navigate', { url: link });
     await sleep(800);
     await boot(page, link);
-    if (process.env.E2E_DEBUG) {
-      await sleep(1500);
-      const dump = await page.eval("({url: location.href, labels: window.__e2e.deepAll().filter(function(e){return e.getAttribute && e.getAttribute('aria-label');}).map(function(e){return e.getAttribute('aria-label');}).slice(0,120), texts: window.__e2e.deepAll().filter(function(e){return e.childElementCount===0;}).map(function(e){return (e.textContent||'').trim();}).filter(Boolean).slice(0,120)})");
-      console.log('[e2e] deep dump ' + JSON.stringify(dump));
-    }
-    await waitFor(async () => (await page.eval("window.__e2e.hasAny('通知详情')")), 'notification inspector', 20000);
-    await waitFor(async () => (await page.eval("window.__e2e.hasAny('E2E 正常通知')")), 'deep linked title', 15000);
-    const readState = await waitFor(async () => {
+    await waitFor(async () => (await page.eval("window.__e2e.detailTitle()")) === 'E2E 正常通知', 'deep linked detail title', 20000);
+    await waitFor(async () => {
       const res = await agentApi(baseUrl, 'GET', '/api/v1/notifications?limit=200', null);
-      const list = res.notifications || [];
-      const hit = list.find((n) => n.id === normalId);
-      if (!hit) return false;
-      return hit.status === 'read' ? 'read' : false;
+      const hit = (res.notifications || []).find((n) => n.id === normalId);
+      return hit && hit.status === 'read';
     }, 'notification marked read', 15000);
-    log('PASS scenario 4: deep link opened detail, status=' + readState);
+    log('PASS scenario 4: deep link opened detail, status=read');
 
-    // Scenario 5: viewport navigation regression with zero console errors.
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await sleep(1000);
-    for (const tab of ['调度', '设置', '通知']) {
-      await clickText(page, tab);
-      await sleep(350);
+    // Scenario 5: four-view navigation, keyboard filtering and appearance toggle.
+    for (const nav of ['收件箱', '时间表', '来源与设备', '偏好设置']) {
+      await clickText(page, nav);
+      await sleep(180);
     }
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await sleep(600);
-    await clickText(page, '设置');
-    await sleep(400);
+    await clickText(page, '收件箱');
+    await pressKey(page, 'j', 'KeyJ', 74);
+    await pressKey(page, 'k', 'KeyK', 75);
+    await pressKey(page, '/', 'Slash', 191);
+    await waitFor(async () => (await page.eval("Boolean(document.querySelector('input[aria-label=\"搜索通知\"])')")), 'search shortcut', 5000);
+    await clickText(page, '切换至深色外观');
+    if (!(await page.eval('window.__e2e.darkRoot()'))) throw new Error('dark appearance not applied');
+    await clickText(page, '切换至浅色外观');
+    if (await page.eval('window.__e2e.darkRoot()')) throw new Error('light appearance not restored');
+    log('PASS scenario 5: four-view navigation, keyboard and appearance toggle');
+
+    // Scenario 6: multi-viewport layout, touch targets and zero console errors.
+    await clickText(page, '时间表');
+    for (const [width, height, mobile] of [[1440, 900, false], [1280, 800, false], [390, 844, true]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      await sleep(600);
+      const metrics = await page.eval('window.__e2e.metrics()');
+      if (metrics.scrollWidth > metrics.innerWidth) {
+        throw new Error(`horizontal overflow at ${width}x${height}: ${metrics.scrollWidth} > ${metrics.innerWidth}`);
+      }
+      if (width <= 599) {
+        if (!metrics.fabVisible || !metrics.mobileNavVisible) throw new Error('mobile navigation or FAB not visible');
+      }
+      for (const target of metrics.targets) {
+        if (width <= 599 && (target.w < 44 || target.h < 44)) {
+          throw new Error(`touch target too small at ${width}x${height}: ${target.label} ${target.w}x${target.h}`);
+        }
+      }
+      log(`PASS viewport ${width}x${height}: no overflow, ${metrics.targets.length} targets checked`);
+    }
     if (consoleErrors.length) {
       throw new Error('console errors detected: ' + consoleErrors.join(' | '));
     }
-    log('PASS scenario 5: desktop/mobile navigation with zero console errors');
-
+    log('PASS scenario 6: multi-viewport assertions and zero console errors');
     log('ALL PASS in ' + Math.round((Date.now() - startedAt) / 1000) + 's');
   } catch (err) {
     failures.push(err);

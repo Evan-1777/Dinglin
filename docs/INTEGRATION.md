@@ -21,7 +21,7 @@ Dinglin 将外部写入权限与客户端持有者权限严格分离。外部系
     <div style="display:flex;align-items:center;color:#86868b;font-weight:600;">&#8594;</div>
     <div style="flex:1 1 170px;padding:10px 12px;border:1px solid #e5e5ea;border-radius:8px;background:#f5f5f7;">
       <div style="font-weight:600;font-size:12px;color:#6e6e73;">3. 终端触达通道</div>
-      <div style="margin-top:6px;">WebSocket 实时推送<br/>FCM 唤醒 / AlarmManager<br/>Android 锁屏闹铃<br/>可选飞书 Webhook 旁路</div>
+      <div style="margin-top:6px;">WebSocket 实时推送<br/>浏览器桌面提醒 / Web Audio<br/>Web 全屏闹钟覆盖层<br/>可选飞书 Webhook 旁路</div>
     </div>
     <div style="display:flex;align-items:center;color:#86868b;font-weight:600;">&#8594;</div>
     <div style="flex:1 1 180px;padding:10px 12px;border:1px solid #e5e5ea;border-radius:8px;background:#f5f5f7;">
@@ -76,7 +76,7 @@ curl -fsS https://dinglin.example.com/healthz
 # {"status":"ok","version":"..."}
 ```
 
-2. **创建消息来源**：在客户端「设置 → 消息来源」右上角新建来源，或使用 Owner 凭据调用管理接口。创建成功后响应体将**一次性**返回完整 `token`（`src_*`）与 `callback_secret`（`whsec_*`）；若凭据遗失，可通过「轮换 Token」重新签发，旧 Token 即刻失效。
+2. **创建消息来源**：在客户端「来源与设备」视图新建来源，或使用 Owner 凭据调用管理接口。创建成功后响应体将**一次性**返回完整 `token`（`src_*`）与 `callback_secret`（`whsec_*`）；若凭据遗失，可通过「轮换 Token」重新签发，旧 Token 即刻失效。
 
 - `slug` 约束：匹配正则 `^[a-z0-9][a-z0-9_-]{0,62}$`。
 - `kind` 类型：通用服务或流水线选择 `webhook`；需要接入 MCP 工具集的 AI Agent 选择 `agent`。
@@ -150,7 +150,7 @@ curl -X POST "https://dinglin.example.com/api/v1/webhook/cron-backup?token=src_y
 |---|---|---|---|
 | `title` | `string` | 是 | 通知标题，去除首尾空白后不能为空 |
 | `body` | `string` | 否 | 通知正文 |
-| `priority` | `string` | 否 | `silent`、`normal`（默认）或 `critical`（强提醒，穿透免打扰并可在 Android 触发全屏闹铃） |
+| `priority` | `string` | 否 | `silent`、`normal`（默认）或 `critical`（强提醒，穿透免打扰并触发 React Web 全屏闹钟覆盖层；后端 FCM/Android 契约保留兼容） |
 | `category` | `string` | 否 | 自定义业务分类标签 |
 | `actions` | `array` | 否 | 快捷回执动作数组，每项包含 `id`、`label` 及可选 `style`、`payload` |
 | `expires_at` | `string` | 否 | RFC3339 格式过期时间；优先级高于 `expires_in_sec` |

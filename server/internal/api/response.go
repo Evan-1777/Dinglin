@@ -37,7 +37,7 @@ func DecodeJSON(r *http.Request, dst any) error {
 	return nil
 }
 
-// CORSMiddleware allows cross-origin requests from Flutter Web dev/preview hosts.
+// CORSMiddleware allows cross-origin requests from Web dev/preview hosts.
 func CORSMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")

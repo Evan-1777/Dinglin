@@ -54,7 +54,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.PublicURL, "public-url", cfg.PublicURL, "Public base URL")
 	fs.StringVar(&cfg.FCMCredentialsFile, "fcm-credentials", cfg.FCMCredentialsFile, "Optional FCM service account JSON path")
 	fs.IntVar(&cfg.RetentionDays, "retention-days", cfg.RetentionDays, "Notification retention days")
-	fs.StringVar(&cfg.WebDistDir, "web-dist", cfg.WebDistDir, "Optional Flutter Web build directory")
+	fs.StringVar(&cfg.WebDistDir, "web-dist", cfg.WebDistDir, "Optional Web build directory")
 	fs.StringVar(&cfg.FeishuWebhookURL, "feishu-webhook-url", cfg.FeishuWebhookURL, "Optional Feishu custom bot webhook URL")
 	fs.StringVar(&cfg.FeishuSecret, "feishu-secret", cfg.FeishuSecret, "Optional Feishu custom bot signing secret")
 

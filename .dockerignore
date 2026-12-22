@@ -11,6 +11,7 @@ server/bin
 *.db
 *.db-wal
 *.db-shm
-client/.dart_tool
-client/android
-client/build/app
+web/node_modules
+web/dist
+.demo
+.codex
