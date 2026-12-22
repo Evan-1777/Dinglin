@@ -3,7 +3,7 @@ FROM node:22-alpine AS web-build
 WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@11.23.0 --activate
 COPY .ui-design/tokens/ /src/.ui-design/tokens/
-COPY web/package.json web/pnpm-lock.yaml ./web/
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./web/
 RUN cd web && pnpm install --frozen-lockfile
 COPY web/ ./web/
 RUN cd web && pnpm build
