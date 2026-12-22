@@ -1,0 +1,66 @@
+{
+  "name": "ui-design-spec",
+  "version": "0.1.0",
+  "theme": "mono",
+  "exportedAt": "2026-12-22T12:57:41.643Z",
+  "overrides": {
+    "font": [
+      "--ui-override-font-sans",
+      "--ui-override-font-mono",
+      "--ui-override-font-display"
+    ],
+    "accent": [
+      "--ui-override-accent",
+      "--ui-override-accent-hover",
+      "--ui-override-accent-soft",
+      "--ui-override-accent-text",
+      "--ui-override-accent-contrast"
+    ]
+  },
+  "files": {
+    "SKILL.md": {
+      "sha256": "5c8fc393819f7351a5862bc217467a2f3fd642c6256e073a59adbe1e1d98c56d",
+      "bytes": 2239
+    },
+    "spec/00-principles.md": {
+      "sha256": "958252a140383212d03e24aee3d9646fe4299a6195ec3944d86d5c9f8e9c5a61",
+      "bytes": 4379
+    },
+    "spec/01-foundations.md": {
+      "sha256": "09ed61b6c7dfddb5cf62b734dbccdefb6c0ffcfb091aa7f5565bd07852cfa6e6",
+      "bytes": 9841
+    },
+    "spec/02-layout.md": {
+      "sha256": "f021620a22f656815e8926da197c5034e3774191e969a50074227afa047d05fb",
+      "bytes": 4864
+    },
+    "spec/03-states-and-copy.md": {
+      "sha256": "53ffb58a2c4c767a9247ad2864522adeefbf8797efa93bbc57bf915d9ad6f615",
+      "bytes": 4007
+    },
+    "spec/04-react-radix.md": {
+      "sha256": "1e6a116a096010eb2bfbb58ac1ca37ea55843c0b69e09fce8dcb478107e8a446",
+      "bytes": 4394
+    },
+    "spec/05-non-react-guide.md": {
+      "sha256": "abdffa292f5bce2857cc4605cb46f015ebed568e899a6b13eb899560882691f3",
+      "bytes": 2985
+    },
+    "spec/06-checklist.md": {
+      "sha256": "4cdd4fc39943339492c4b0ed4a519201e9944249bb2a1b27507f23937971e6eb",
+      "bytes": 3603
+    },
+    "tokens/radix-theme.json": {
+      "sha256": "b51812f9267bcc65e93c5cb8a6eddd0eae740b422c22c237b114953853c190f9",
+      "bytes": 401
+    },
+    "tokens/tokens.css": {
+      "sha256": "53c91d88ab8ad12496df6aefdf75913b3ebd76584ad2766ba3886f78ea7586b0",
+      "bytes": 10612
+    },
+    "tokens/tokens.json": {
+      "sha256": "16aad1bfa1d46cb060bf3b2e4e62be51d8f70775597b26d0a65278ff5836e96f",
+      "bytes": 7866
+    }
+  }
+}
