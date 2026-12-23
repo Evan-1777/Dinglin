@@ -217,9 +217,10 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
             </div>
 
             {kind !== 'countdown' ? (
-              <>
+              <div className="modal-inset">
                 <CapsuleTabs<ScheduleType>
                   ariaLabel="触发方式"
+                  size="sm"
                   value={scheduleType}
                   onChange={(v) => { setScheduleType(v); setErrors({}); }}
                   options={[{ value: 'once', label: '一次性' }, { value: 'cron', label: '重复周期' }]}
@@ -241,11 +242,10 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                     {errors.fire_at && <span id="sc-fire-err" className="field-error">{errors.fire_at}</span>}
                   </div>
                 ) : (
-                  <div className="cron-editor">
+                  <div className="cron-editor" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div className="preset-row">
                       {(['daily', 'weekdays', 'weekend', 'weekly', 'custom'] as Preset[]).map((p) => (
-                        <button key={p} type="button" className={`btn btn-sm ${preset === p ? 'btn-soft' : 'btn-ghost'}`}
-                          style={preset === p ? { boxShadow: 'inset 0 0 0 1px var(--ui-border-focus)' } : undefined}
+                        <button key={p} type="button" className={`preset-pill ${preset === p ? 'active' : ''}`}
                           onClick={() => { setPreset(p); if (p === 'custom') setCronExpr(effectiveCron); }}>
                           {({ daily: '每天', weekdays: '工作日', weekend: '周末', weekly: '每周', custom: '自定义 Cron' })[p]}
                         </button>
@@ -253,7 +253,7 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                     </div>
                     {preset !== 'custom' ? (
                       <>
-                        <div className="form-grid-3">
+                        <div className="form-grid-2">
                           <div className="field">
                             <label className="field-label" htmlFor="sc-hour">时</label>
                             <input id="sc-hour" className="input tabular-nums" type="number" min={0} max={23} value={hour} onChange={(e) => setHour(Number(e.target.value))} />
@@ -262,24 +262,24 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                             <label className="field-label" htmlFor="sc-minute">分</label>
                             <input id="sc-minute" className="input tabular-nums" type="number" min={0} max={59} value={minute} onChange={(e) => setMinute(Number(e.target.value))} />
                           </div>
-                          {preset === 'weekly' && (
-                            <div className="field" style={{ gridColumn: '1 / -1' }}>
-                              <span className="field-label">星期</span>
-                              <div className="row gap-1" style={{ flexWrap: 'wrap' }}>
-                                {WEEKDAYS.map((name, idx) => (
-                                  <button key={name} type="button" className={`weekday-btn ${days.includes(idx) ? 'active' : ''}`}
-                                    aria-label={`星期${name}`} aria-pressed={days.includes(idx)}
-                                    onClick={() => setDays((prev) => {
-                                      if (prev.includes(idx)) return prev.length > 1 ? prev.filter((d) => d !== idx) : prev;
-                                      return [...prev, idx].sort();
-                                    })}>
-                                    {name}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
                         </div>
+                        {preset === 'weekly' && (
+                          <div className="field">
+                            <span className="field-label">星期</span>
+                            <div className="row gap-1" style={{ flexWrap: 'wrap' }}>
+                              {WEEKDAYS.map((name, idx) => (
+                                <button key={name} type="button" className={`weekday-btn ${days.includes(idx) ? 'active' : ''}`}
+                                  aria-label={`星期${name}`} aria-pressed={days.includes(idx)}
+                                  onClick={() => setDays((prev) => {
+                                    if (prev.includes(idx)) return prev.length > 1 ? prev.filter((d) => d !== idx) : prev;
+                                    return [...prev, idx].sort();
+                                  })}>
+                                  {name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         <div className="field-hint mono">{describeCron(effectiveCron)} · {effectiveCron}</div>
                       </>
                     ) : (
@@ -302,21 +302,23 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                     )}
                   </div>
                 )}
-              </>
+              </div>
             ) : (
-              <div className="form-grid-3">
-                {([['时', hours, setHours], ['分', minutes, setMinutes], ['秒', seconds, setSeconds]] as const).map(([label, val, setter], idx) => (
-                  <div className="field" key={label}>
-                    <label className="field-label" htmlFor={`cd-${label}`}>{label}</label>
-                    <input ref={idx === 1 ? durationRef : undefined} id={`cd-${label}`} className="input tabular-nums" type="number" min={0} value={val}
-                      aria-invalid={Boolean(errors.duration_sec)}
-                      aria-describedby={errors.duration_sec ? 'sc-duration-err' : undefined}
-                      onChange={(e) => { setter(Math.max(0, Number(e.target.value) || 0)); if (errors.duration_sec) setErrors((p) => ({ ...p, duration_sec: '' })); }} />
-                  </div>
-                ))}
-                {errors.duration_sec && <span id="sc-duration-err" className="field-error" style={{ gridColumn: '1 / -1' }}>{errors.duration_sec}</span>}
+              <div className="modal-inset">
+                <div className="form-grid-3">
+                  {([['时', hours, setHours], ['分', minutes, setMinutes], ['秒', seconds, setSeconds]] as const).map(([label, val, setter], idx) => (
+                    <div className="field" key={label}>
+                      <label className="field-label" htmlFor={`cd-${label}`}>{label}</label>
+                      <input ref={idx === 1 ? durationRef : undefined} id={`cd-${label}`} className="input tabular-nums" type="number" min={0} value={val}
+                        aria-invalid={Boolean(errors.duration_sec)}
+                        aria-describedby={errors.duration_sec ? 'sc-duration-err' : undefined}
+                        onChange={(e) => { setter(Math.max(0, Number(e.target.value) || 0)); if (errors.duration_sec) setErrors((p) => ({ ...p, duration_sec: '' })); }} />
+                    </div>
+                  ))}
+                  {errors.duration_sec && <span id="sc-duration-err" className="field-error" style={{ gridColumn: '1 / -1' }}>{errors.duration_sec}</span>}
+                </div>
                 {!editing && (
-                  <label className="toggle-line" style={{ gridColumn: '1 / -1' }}>
+                  <label className="toggle-line">
                     <span>创建后立即开始</span>
                     <Switch.Root className="ui-switch" checked={autoStart} onCheckedChange={setAutoStart} aria-label="创建后立即开始">
                       <Switch.Thumb className="ui-switch-thumb" />
@@ -328,7 +330,7 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
 
             <div className="field">
               <label className="field-label" htmlFor="sc-body">附注</label>
-              <textarea id="sc-body" className="textarea" value={body} onChange={(e) => setBody(e.target.value)} />
+              <textarea id="sc-body" className="textarea" rows={2} value={body} onChange={(e) => setBody(e.target.value)} />
             </div>
 
             <div className="form-grid-2">
@@ -356,13 +358,13 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                 <label className="field-label" htmlFor="sc-sound">铃声配置</label>
                 <input id="sc-sound" className="input" value={soundProfile} onChange={(e) => setSoundProfile(e.target.value)} />
               </div>
+              <label className="toggle-line" style={{ alignSelf: 'end', minHeight: 36, padding: '0 12px', borderRadius: 'var(--ui-radius-ctrl)', background: 'var(--ui-surface-subtle)' }}>
+                <span>震动</span>
+                <Switch.Root className="ui-switch" checked={vibrate} onCheckedChange={setVibrate} aria-label="震动">
+                  <Switch.Thumb className="ui-switch-thumb" />
+                </Switch.Root>
+              </label>
             </div>
-            <label className="toggle-line">
-              <span>震动</span>
-              <Switch.Root className="ui-switch" checked={vibrate} onCheckedChange={setVibrate} aria-label="震动">
-                <Switch.Thumb className="ui-switch-thumb" />
-              </Switch.Root>
-            </label>
 
             <div className="modal-actions">
               <Dialog.Close asChild><button type="button" className="btn btn-soft">取消</button></Dialog.Close>

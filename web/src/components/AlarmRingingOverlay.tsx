@@ -47,10 +47,10 @@ export function AlarmRingingOverlay({ alarm }: { alarm: DinglinSchedule }) {
               <Dialog.Title className="alarm-title">{alarm.title}</Dialog.Title>
               {alarm.body && <Dialog.Description id="alarm-ringing-body" className="alarm-body">{alarm.body}</Dialog.Description>}
               <div className="alarm-actions">
-                <button ref={stopRef} type="button" className="btn btn-solid" onClick={() => void act(() => appStore.dismissSchedule(alarm.id))}>
+                <button ref={stopRef} type="button" className="btn btn-solid btn-lg" onClick={() => void act(() => appStore.dismissSchedule(alarm.id))}>
                   停止闹钟
                 </button>
-                <button type="button" className="btn btn-outline" onClick={() => void act(() => appStore.snoozeSchedule(alarm.id, alarm.snooze_minutes))}>
+                <button type="button" className="btn btn-outline btn-lg" onClick={() => void act(() => appStore.snoozeSchedule(alarm.id, alarm.snooze_minutes))}>
                   延后 {alarm.snooze_minutes} 分钟
                 </button>
               </div>

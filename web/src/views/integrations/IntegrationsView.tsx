@@ -73,7 +73,9 @@ export function IntegrationsView() {
   return (
     <div className="integrations-view view-scroll">
       <div className="view-toolbar">
-        <span className="section-title">接入与设备</span>
+        <span className="view-toolbar-summary tabular-nums">
+          {state.sources.length} 个来源 · {state.devices.length} 台设备
+        </span>
         <div className="row gap-2">
           <button type="button" className="btn btn-soft" aria-label="生成配对码" onClick={() => setPairingOpen(true)}>
             <KeyRound size={15} strokeWidth={1.75} />生成配对码
@@ -99,32 +101,34 @@ export function IntegrationsView() {
         <section className="integ-section">
           <div className="section-head">
             <h2 className="section-title">通知来源</h2>
-            <span className="nav-count tabular-nums">{state.sources.length}</span>
+            <span className="section-count tabular-nums">{state.sources.length}</span>
           </div>
           {state.loading && state.sources.length === 0 ? <SkeletonList rows={3} />
             : state.sources.length === 0 ? <EmptyState title="暂无来源" action={<button type="button" className="btn btn-soft" onClick={() => setSourceForm({ open: true, editing: null })}>新建来源</button>} />
               : (
-                <div className="source-table">
+                <div className="integ-card">
                   <div className="source-table-head">
                     <span>名称</span><span>类型</span><span>Slug / Token</span><span>启用</span><span />
                   </div>
                   {state.sources.map((src) => (
                     <div key={src.id} className="source-row" data-testid="source-row">
-                      <span className="row gap-2 truncate">
-                        <span className="status-dot" style={{ background: src.color }} aria-hidden="true" />
+                      <span className="row gap-2 truncate" style={{ fontWeight: 'var(--ui-font-weight-medium)' }}>
+                        <span className="sidebar-source-dot" style={{ background: src.color }} aria-hidden="true" />
                         <span className="truncate">{src.name}</span>
                       </span>
-                      <span className="secondary">{src.kind === 'webhook' ? 'Webhook' : 'Agent'}</span>
-                      <span className="mono muted truncate">{src.slug} · {src.token_prefix}…</span>
+                      <span>
+                        <span className="detail-tag">{src.kind === 'webhook' ? 'Webhook' : 'Agent'}</span>
+                      </span>
+                      <span className="mono muted truncate" style={{ fontSize: 'var(--ui-font-size-xs)' }}>{src.slug} · {src.token_prefix}…</span>
                       <Switch.Root className="ui-switch" checked={src.enabled} aria-label={`启用来源 ${src.name}`}
                         onCheckedChange={(v) => void run(() => appStore.updateSource(src.id, { enabled: v }))}>
                         <Switch.Thumb className="ui-switch-thumb" />
                       </Switch.Root>
-                      <div className="row gap-1">
+                      <div className="source-row-actions">
                         <IconActionButton ariaLabel={`复制 ${src.name} 接入片段`} onClick={() => setSnippet(src)}><FileCode2 size={15} strokeWidth={1.75} /></IconActionButton>
                         <IconActionButton ariaLabel={`编辑 ${src.name}`} onClick={() => setSourceForm({ open: true, editing: src })}><Pencil size={15} strokeWidth={1.75} /></IconActionButton>
                         <IconActionButton ariaLabel={`轮换 ${src.name} 令牌`} onClick={() => void rotate(src)}><KeyRound size={15} strokeWidth={1.75} /></IconActionButton>
-                        <IconActionButton ariaLabel={`删除来源 ${src.name}`} onClick={() => setConfirm({ kind: 'source', id: src.id, name: src.name })}><Trash2 size={15} strokeWidth={1.75} /></IconActionButton>
+                        <IconActionButton ariaLabel={`删除来源 ${src.name}`} className="danger" onClick={() => setConfirm({ kind: 'source', id: src.id, name: src.name })}><Trash2 size={15} strokeWidth={1.75} /></IconActionButton>
                       </div>
                     </div>
                   ))}
@@ -135,24 +139,32 @@ export function IntegrationsView() {
         <section className="integ-section">
           <div className="section-head">
             <h2 className="section-title">已绑定设备</h2>
-            <span className="nav-count tabular-nums">{state.devices.length}</span>
+            <span className="section-count tabular-nums">{state.devices.length}</span>
           </div>
           {state.devices.length === 0 ? <EmptyState title="暂无设备" action={<button type="button" className="btn btn-soft" onClick={() => setPairingOpen(true)}>生成配对码</button>} />
             : (
-              <div className="device-list">
+              <div className="integ-card">
+                <div className="device-table-head">
+                  <span>设备</span><span>推送通道</span><span>最近活跃</span><span />
+                </div>
                 {state.devices.map((dev) => (
                   <div key={dev.id} className="device-row" data-testid="device-row">
-                    <span className="row gap-2 truncate">
-                      {dev.platform === 'web' ? <Monitor size={16} strokeWidth={1.75} className="muted" /> : <Smartphone size={16} strokeWidth={1.75} className="muted" />}
+                    <span className="row gap-2 truncate" style={{ fontWeight: 'var(--ui-font-weight-medium)' }}>
+                      {dev.platform === 'web' ? <Monitor size={15} strokeWidth={1.75} className="muted" /> : <Smartphone size={15} strokeWidth={1.75} className="muted" />}
                       <span className="truncate">{dev.name}</span>
-                      <span className={`status-dot ${dev.online ? 'connected' : ''}`} style={dev.online ? undefined : { background: 'var(--ui-border-strong)' }} aria-label={dev.online ? '在线' : '离线'} />
+                      <span
+                        className={`status-dot ${dev.online ? 'connected' : ''}`}
+                        style={dev.online ? undefined : { background: 'var(--ui-border-strong)' }}
+                        aria-label={dev.online ? '在线' : '离线'}
+                        title={dev.online ? '在线' : '离线'}
+                      />
                     </span>
-                    <span className="detail-tag">{dev.push_mode === 'ws' ? 'WS' : dev.push_mode === 'fcm' ? 'FCM' : 'Web'}</span>
-                    <span className="mono muted tabular-nums">{dev.last_seen_at ? formatRelative(dev.last_seen_at) : '—'}</span>
-                    <div className="row gap-1">
+                    <span><span className="detail-tag">{dev.push_mode === 'ws' ? 'WS' : dev.push_mode === 'fcm' ? 'FCM' : 'Web'}</span></span>
+                    <span className="mono muted tabular-nums" style={{ fontSize: 'var(--ui-font-size-xs)' }}>{dev.last_seen_at ? formatRelative(dev.last_seen_at) : '—'}</span>
+                    <div className="device-row-actions">
                       <IconActionButton ariaLabel={`重命名 ${dev.name}`} onClick={() => { setRenameDevice(dev); setRenameValue(dev.name); setRenameError(''); }}><Pencil size={15} strokeWidth={1.75} /></IconActionButton>
                       <IconActionButton ariaLabel={`测试推送 ${dev.name}`} onClick={() => void run(() => appStore.testDevicePush(dev.id), '测试推送已发送')}><Send size={15} strokeWidth={1.75} /></IconActionButton>
-                      <IconActionButton ariaLabel={`解绑 ${dev.name}`} onClick={() => setConfirm({ kind: 'device', id: dev.id, name: dev.name })}><Trash2 size={15} strokeWidth={1.75} /></IconActionButton>
+                      <IconActionButton ariaLabel={`解绑 ${dev.name}`} className="danger" onClick={() => setConfirm({ kind: 'device', id: dev.id, name: dev.name })}><Trash2 size={15} strokeWidth={1.75} /></IconActionButton>
                     </div>
                   </div>
                 ))}

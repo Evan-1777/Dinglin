@@ -44,7 +44,7 @@ export function IconActionButton({
         </IconButton>
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Content sideOffset={6} className="glass-surface" style={{ padding: '4px 8px', borderRadius: 'var(--ui-radius-ctrl)', fontSize: 'var(--ui-font-size-xs)', zIndex: 'var(--ui-z-index-tooltip)' }}>
+        <Tooltip.Content sideOffset={6} className="tooltip-content glass-surface">
           {ariaLabel}
         </Tooltip.Content>
       </Tooltip.Portal>

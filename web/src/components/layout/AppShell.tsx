@@ -26,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { appearance, setPreference } = useThemePreference();
   const { showToast } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [isTablet, setIsTablet] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 600 && window.innerWidth < 1200 : false));
   const collapsed = (isTablet || state.sidebarCollapsed) && !drawerOpen;
 
@@ -68,16 +69,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-top">
           <div className="brand-row">
             <button type="button" className="brand-button" aria-label="Dinglin 首页" onClick={() => { appStore.setSelectedSource(null); go('inbox'); }}>
-              <BrandMark />
+              <span className="brand-badge" aria-hidden="true"><BrandMark size={16} /></span>
               {!collapsed && <span className="brand-title">Dinglin</span>}
             </button>
-            {!collapsed && (
-              <span
-                className={`status-dot ${state.connectionStatus}`}
-                title={state.connectionStatus === 'connected' ? '实时推送已连接' : '重连中'}
-                aria-label={state.connectionStatus === 'connected' ? '实时推送已连接' : '重连中'}
-              />
-            )}
           </div>
 
           <nav className="nav-section" aria-label="视图切换">
@@ -112,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onClick={() => { appStore.setSelectedSource(active ? null : src.id); setDrawerOpen(false); }}
                   >
                     <span className="nav-item-left">
-                      <span className="status-dot" style={{ background: src.color }} aria-hidden="true" />
+                      <span className="sidebar-source-dot" style={{ background: src.color }} aria-hidden="true" />
                       <span className="truncate">{src.name}</span>
                     </span>
                     {srcUnread > 0 && <span className="nav-count tabular-nums">{srcUnread}</span>}
@@ -148,13 +142,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="app-topbar safe-top">
           <h1 className="app-topbar-title">{VIEW_TITLES[state.view]}</h1>
           <div className="app-topbar-meta">
-            <span className={`status-dot ${state.connectionStatus}`} aria-hidden="true" />
-            <span>{state.connectionStatus === 'connected' ? '已连接' : state.connectionStatus === 'disconnected' ? '未连接' : '重连中'}</span>
+            <span className={`conn-pill ${state.connectionStatus}`}>
+              <span className={`status-dot ${state.connectionStatus}`} aria-hidden="true" />
+              <span>{state.connectionStatus === 'connected' ? '已连接' : state.connectionStatus === 'disconnected' ? '未连接' : '重连中'}</span>
+            </span>
             <IconActionButton
               ariaLabel="立即同步"
-              onClick={() => { void appStore.syncNow().then(() => showToast('已同步', 'success')).catch(() => showToast('同步失败', 'danger')); }}
+              disabled={syncing}
+              onClick={() => {
+                setSyncing(true);
+                void appStore.syncNow()
+                  .then(() => showToast('已同步', 'success'))
+                  .catch(() => showToast('同步失败', 'danger'))
+                  .finally(() => setSyncing(false));
+              }}
             >
-              <RefreshCw size={15} strokeWidth={1.75} />
+              <RefreshCw size={15} strokeWidth={1.75} className={syncing ? 'spin' : undefined} />
             </IconActionButton>
           </div>
         </header>

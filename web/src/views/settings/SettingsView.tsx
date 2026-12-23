@@ -39,112 +39,152 @@ export function SettingsView() {
     if (!ringerRef.current.playTone('normal')) showToast('音频播放受浏览器限制', 'danger');
   };
 
-  const permissionLabel = permission === 'granted' ? '已授权' : permission === 'denied' ? '已拒绝' : permission === 'unsupported' ? '当前浏览器不支持' : '未授权';
+  const permissionLabel = permission === 'granted' ? '已授权' : permission === 'denied' ? '已拒绝' : permission === 'unsupported' ? '不支持' : '未授权';
 
   return (
     <div className="settings-view view-scroll">
       <div className="settings-column">
         <section className="settings-group">
-          <h2 className="section-title">网关连接</h2>
-          <div className="settings-line">
-            <div className="grow min-w-0">
-              <div className="mono truncate">{state.serverUrl}</div>
-              <div className="row gap-2 field-hint" style={{ marginTop: 4 }}>
-                <span className={`status-dot ${state.connectionStatus}`} aria-hidden="true" />
-                <span>{state.connectionStatus === 'connected' ? '实时推送已连接' : state.connectionStatus === 'disconnected' ? '未连接' : '重连中'}</span>
-                {state.deviceId && <span className="mono truncate">设备 {state.deviceId.slice(0, 8)}</span>}
+          <div className="settings-group-head">
+            <h2 className="section-title">网关连接</h2>
+          </div>
+          <div className="settings-card">
+            <div className="settings-item">
+              <div className="grow min-w-0">
+                <div className="mono truncate settings-item-label">{state.serverUrl}</div>
+                <div className="row gap-2 field-hint" style={{ marginTop: 4 }}>
+                  <span className={`status-dot ${state.connectionStatus}`} aria-hidden="true" />
+                  <span>{state.connectionStatus === 'connected' ? '实时推送已连接' : state.connectionStatus === 'disconnected' ? '未连接' : '重连中'}</span>
+                  {state.deviceId && <span className="mono truncate">设备 {state.deviceId.slice(0, 8)}</span>}
+                </div>
+              </div>
+              <div className="row gap-1">
+                <IconActionButton ariaLabel="立即同步" onClick={() => void appStore.syncNow().then(() => showToast('已同步', 'success')).catch(() => showToast('同步失败', 'danger'))}>
+                  <RefreshCw size={15} strokeWidth={1.75} />
+                </IconActionButton>
+                <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => setDisconnectOpen(true)}>切换 / 断开网关</button>
               </div>
             </div>
-            <IconActionButton ariaLabel="立即同步" onClick={() => void appStore.syncNow().then(() => showToast('已同步', 'success')).catch(() => showToast('同步失败', 'danger'))}>
-              <RefreshCw size={15} strokeWidth={1.75} />
-            </IconActionButton>
-            <button type="button" className="btn btn-soft btn-sm" onClick={() => setDisconnectOpen(true)}>切换 / 断开网关</button>
           </div>
         </section>
 
         <section className="settings-group">
-          <h2 className="section-title">外观</h2>
-          <CapsuleTabs<ThemePreference>
-            ariaLabel="外观模式"
-            value={preference}
-            onChange={setPreference}
-            options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]}
-          />
-        </section>
-
-        <section className="settings-group">
-          <h2 className="section-title">浏览器提醒</h2>
-          <div className="settings-line">
-            <span>桌面通知 · {permissionLabel}</span>
-            <div className="row gap-2">
-              {permission === 'default' && <button type="button" className="btn btn-soft btn-sm" onClick={() => void enableNotifications()}>开启桌面通知</button>}
-              <button type="button" className="btn btn-soft btn-sm" onClick={testSound}><Volume2 size={14} strokeWidth={1.75} />测试提示音</button>
+          <div className="settings-group-head">
+            <h2 className="section-title">外观与提醒</h2>
+          </div>
+          <div className="settings-card">
+            <div className="settings-item">
+              <span className="settings-item-label">外观模式</span>
+              <CapsuleTabs<ThemePreference>
+                ariaLabel="外观模式"
+                size="sm"
+                value={preference}
+                onChange={setPreference}
+                options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]}
+              />
+            </div>
+            <div className="settings-item">
+              <div className="row gap-2">
+                <span className="settings-item-label">桌面通知</span>
+                <span className={`detail-tag ${permission === 'granted' ? 'status-acked' : ''}`}>{permissionLabel}</span>
+              </div>
+              <div className="row gap-2">
+                {permission === 'default' && (
+                  <button type="button" className="btn btn-soft btn-sm" onClick={() => void enableNotifications()}>开启桌面通知</button>
+                )}
+                <button type="button" className="btn btn-outline btn-sm" onClick={testSound}>
+                  <Volume2 size={14} strokeWidth={1.75} />测试提示音
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
         <section className="settings-group">
-          <h2 className="section-title">免打扰时段</h2>
-          <div className="settings-line">
-            <label className="toggle-line grow" style={{ padding: 0 }}>
-              <span>启用免打扰</span>
+          <div className="settings-group-head">
+            <h2 className="section-title">免打扰时段</h2>
+          </div>
+          <div className="settings-card">
+            <label className="settings-item" style={{ cursor: 'pointer' }}>
+              <span className="settings-item-label">启用免打扰</span>
               <Switch.Root className="ui-switch" checked={draft.dnd_enabled} aria-label="启用免打扰"
                 onCheckedChange={(v) => appStore.editSettings({ dnd_enabled: v })}>
                 <Switch.Thumb className="ui-switch-thumb" />
               </Switch.Root>
             </label>
+            {draft.dnd_enabled && (
+              <div className="settings-item-stack">
+                <div className="row gap-3" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                  <div className="field" style={{ width: 136 }}>
+                    <label className="field-label" htmlFor="dnd-start">开始</label>
+                    <input
+                      id="dnd-start"
+                      className="input mono tabular-nums"
+                      aria-label="免打扰开始时间"
+                      value={invalidTimes.dnd_start ?? draft.dnd_start}
+                      aria-invalid={invalidTimes.dnd_start !== undefined}
+                      aria-describedby={invalidTimes.dnd_start !== undefined ? 'dnd-start-err' : undefined}
+                      onChange={(e) => updateDndTime('dnd_start', e.target.value)}
+                    />
+                    {invalidTimes.dnd_start !== undefined && (
+                      <span id="dnd-start-err" className="field-error">格式 HH:MM，保留 {draft.dnd_start}</span>
+                    )}
+                  </div>
+                  <span className="muted" style={{ marginTop: 28 }}>—</span>
+                  <div className="field" style={{ width: 136 }}>
+                    <label className="field-label" htmlFor="dnd-end">结束</label>
+                    <input
+                      id="dnd-end"
+                      className="input mono tabular-nums"
+                      aria-label="免打扰结束时间"
+                      value={invalidTimes.dnd_end ?? draft.dnd_end}
+                      aria-invalid={invalidTimes.dnd_end !== undefined}
+                      aria-describedby={invalidTimes.dnd_end !== undefined ? 'dnd-end-err' : undefined}
+                      onChange={(e) => updateDndTime('dnd_end', e.target.value)}
+                    />
+                    {invalidTimes.dnd_end !== undefined && (
+                      <span id="dnd-end-err" className="field-error">格式 HH:MM，保留 {draft.dnd_end}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          {draft.dnd_enabled && (
-            <div className="settings-line">
-              <div className="field" style={{ width: 132 }}>
-                <label className="field-label" htmlFor="dnd-start">开始</label>
-                <input id="dnd-start" className="input mono tabular-nums" aria-label="免打扰开始时间" value={invalidTimes.dnd_start ?? draft.dnd_start}
-                  aria-invalid={invalidTimes.dnd_start !== undefined}
-                  aria-describedby={invalidTimes.dnd_start !== undefined ? 'dnd-start-err' : undefined}
-                  onChange={(e) => updateDndTime('dnd_start', e.target.value)} />
-                {invalidTimes.dnd_start !== undefined && <span id="dnd-start-err" className="field-error">格式 HH:MM，保留 {draft.dnd_start}</span>}
-              </div>
-              <span className="muted">—</span>
-              <div className="field" style={{ width: 132 }}>
-                <label className="field-label" htmlFor="dnd-end">结束</label>
-                <input id="dnd-end" className="input mono tabular-nums" aria-label="免打扰结束时间" value={invalidTimes.dnd_end ?? draft.dnd_end}
-                  aria-invalid={invalidTimes.dnd_end !== undefined}
-                  aria-describedby={invalidTimes.dnd_end !== undefined ? 'dnd-end-err' : undefined}
-                  onChange={(e) => updateDndTime('dnd_end', e.target.value)} />
-                {invalidTimes.dnd_end !== undefined && <span id="dnd-end-err" className="field-error">格式 HH:MM，保留 {draft.dnd_end}</span>}
-              </div>
-            </div>
-          )}
         </section>
 
         <section className="settings-group">
-          <div className="row gap-2">
+          <div className="settings-group-head">
             <h2 className="section-title">调度与留存</h2>
-            <div className="grow" />
             {state.settingsSaved && <span className="saved-indicator" role="status">已保存</span>}
           </div>
-          <PrecisionSlider
-            label="默认延后时长"
-            value={draft.default_snooze_minutes}
-            defaultValue={10}
-            min={1}
-            max={60}
-            inputMin={1}
-            inputMax={1440}
-            unit=" 分钟"
-            onChange={(v) => appStore.editSettings({ default_snooze_minutes: v })}
-          />
-          <PrecisionSlider
-            label="历史保留天数"
-            value={draft.retention_days}
-            defaultValue={30}
-            min={1}
-            max={365}
-            inputMin={1}
-            inputMax={3650}
-            unit=" 天"
-            onChange={(v) => appStore.editSettings({ retention_days: v })}
-          />
+          <div className="settings-card">
+            <div className="settings-item-stack">
+              <PrecisionSlider
+                label="默认延后时长"
+                value={draft.default_snooze_minutes}
+                defaultValue={10}
+                min={1}
+                max={60}
+                inputMin={1}
+                inputMax={1440}
+                unit=" 分钟"
+                onChange={(v) => appStore.editSettings({ default_snooze_minutes: v })}
+              />
+            </div>
+            <div className="settings-item-stack">
+              <PrecisionSlider
+                label="历史保留天数"
+                value={draft.retention_days}
+                defaultValue={30}
+                min={1}
+                max={365}
+                inputMin={1}
+                inputMax={3650}
+                unit=" 天"
+                onChange={(v) => appStore.editSettings({ retention_days: v })}
+              />
+            </div>
+          </div>
         </section>
       </div>
 
@@ -159,4 +199,3 @@ export function SettingsView() {
     </div>
   );
 }
-

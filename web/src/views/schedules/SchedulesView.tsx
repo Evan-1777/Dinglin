@@ -19,6 +19,17 @@ const KIND_LABEL: Record<ScheduleKind, string> = {
   alarm: '闹钟', scheduled_notification: '提醒', countdown: '倒计时',
 };
 
+function cronDisplayTime(expr?: string): string | null {
+  if (!expr) return null;
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [min, hour] = parts;
+  if (/^\d{1,2}$/.test(min) && /^\d{1,2}$/.test(hour)) {
+    return `${hour.padStart(2, '0')}:${min.padStart(2, '0')}`;
+  }
+  return null;
+}
+
 export function SchedulesView() {
   const state = useAppStore();
   const { showToast } = useToast();
@@ -102,92 +113,105 @@ export function SchedulesView() {
       </div>
 
       <div className="view-scroll">
-        {focusCountdown && (
-          <div className="countdown-focus" data-testid="countdown-focus">
-            <div className="countdown-focus-layout">
-              <div className="countdown-focus-meta">
-                <Timer size={18} strokeWidth={1.75} className="muted" style={{ flexShrink: 0 }} />
-                <div className="grow min-w-0">
-                  <div className="row gap-2" style={{ marginBottom: 'var(--ui-space-2)' }}>
-                    <span className="countdown-focus-title truncate" style={{ marginBottom: 0 }}>{focusCountdown.title}</span>
-                    <span className="row-status-tag">{focusCountdown.state === 'active' ? '运行中' : '已暂停'}</span>
+        <div className="schedules-body">
+          {focusCountdown && (
+            <div className="countdown-focus" data-testid="countdown-focus">
+              <div className="countdown-focus-layout">
+                <div className="countdown-focus-meta">
+                  <span className="countdown-focus-emblem" aria-hidden="true">
+                    <Timer size={18} strokeWidth={1.75} />
+                  </span>
+                  <div className="grow min-w-0">
+                    <div className="row gap-2" style={{ marginBottom: 8 }}>
+                      <span className="countdown-focus-title truncate">{focusCountdown.title}</span>
+                      <span className={`detail-tag ${focusCountdown.state === 'active' ? 'kind-countdown' : ''}`}>
+                        {focusCountdown.state === 'active' ? '运行中' : '已暂停'}
+                      </span>
+                    </div>
+                    <div className="countdown-focus-bar"><span style={{ width: `${progress}%` }} /></div>
                   </div>
-                  <div className="countdown-focus-bar"><span style={{ width: `${progress}%` }} /></div>
+                </div>
+                <div className="countdown-focus-controls">
+                  <div className="countdown-focus-time tabular-nums">{formatHms(remaining)}</div>
+                  <div className="row gap-1">{countdownControls(focusCountdown)}</div>
                 </div>
               </div>
-              <div className="countdown-focus-controls">
-                <div className="countdown-focus-time tabular-nums">{formatHms(remaining)}</div>
-                <div className="row gap-1">{countdownControls(focusCountdown)}</div>
-              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {state.loading && state.schedules.length === 0 ? <SkeletonList rows={4} /> : groups.length === 0 ? (
-          <EmptyState title="暂无调度" action={<button type="button" className="btn btn-soft" onClick={() => { setEditing(null); setFormOpen(true); }}>新建调度</button>} />
-        ) : (
-          <div className="schedule-groups">
-            {groups.map((group) => (
-              <section key={group.title} className="schedule-group">
-                <div className="section-title">{group.title}</div>
-                <ul className="schedule-list">
-                  {group.items.map((sc) => {
-                    const displayTime = sc.kind === 'countdown'
-                      ? formatHms(countdownRemainingSec(sc, now))
-                      : formatAbsolute(sc.next_fire_at ?? sc.fire_at).slice(11) || '—';
-                    const subtitle = sc.kind === 'countdown'
-                      ? `${sc.state === 'active' ? '运行中' : sc.state === 'paused' ? '已暂停' : sc.state === 'completed' ? '已完成' : '已取消'} · 时长 ${formatHms(sc.duration_sec ?? 0)}`
-                      : sc.cron_expr ? describeCron(sc.cron_expr) : formatAbsolute(sc.next_fire_at ?? sc.fire_at);
-                    return (
-                      <li key={sc.id} className="schedule-row" data-testid="schedule-row">
-                        <div className="schedule-readout tabular-nums">{displayTime}</div>
-                        <div className="schedule-info">
-                          <div className="row gap-2 truncate">
-                            <span className="schedule-title truncate">{sc.title}</span>
-                            <span className="detail-tag">{KIND_LABEL[sc.kind]}</span>
-                            {sc.state === 'ringing' && <BellRing size={14} strokeWidth={1.75} className="muted" />}
+          {state.loading && state.schedules.length === 0 ? <SkeletonList rows={4} /> : groups.length === 0 ? (
+            <EmptyState title="暂无调度" action={<button type="button" className="btn btn-soft" onClick={() => { setEditing(null); setFormOpen(true); }}>新建调度</button>} />
+          ) : (
+            <div className="schedule-groups">
+              {groups.map((group) => (
+                <section key={group.title} className="schedule-group">
+                  <div className="section-title">{group.title}</div>
+                  <ul className="schedule-list">
+                    {group.items.map((sc) => {
+                      const displayTime = sc.kind === 'countdown'
+                        ? formatHms(countdownRemainingSec(sc, now))
+                        : formatAbsolute(sc.next_fire_at ?? sc.fire_at).slice(11) || cronDisplayTime(sc.cron_expr) || '—';
+                      const subtitle = sc.kind === 'countdown'
+                        ? `${sc.state === 'active' ? '运行中' : sc.state === 'paused' ? '已暂停' : sc.state === 'completed' ? '已完成' : '已取消'} · 时长 ${formatHms(sc.duration_sec ?? 0)}`
+                        : sc.cron_expr ? describeCron(sc.cron_expr) : formatAbsolute(sc.next_fire_at ?? sc.fire_at);
+                      const disabledRow = sc.state !== 'ringing' && sc.kind !== 'countdown' && !sc.enabled;
+                      const isPinned = sc.id === focusCountdown?.id;
+                      return (
+                        <li
+                          key={sc.id}
+                          className={`schedule-row ${disabledRow ? 'is-disabled' : ''} ${sc.state === 'ringing' ? 'is-ringing' : ''}`}
+                          data-testid="schedule-row"
+                        >
+                          <div className="schedule-readout tabular-nums">{displayTime}</div>
+                          <div className="schedule-info">
+                            <div className="row gap-2 truncate">
+                              <span className="schedule-title truncate">{sc.title}</span>
+                              <span className={`detail-tag kind-${sc.kind}`}>{KIND_LABEL[sc.kind]}</span>
+                              {isPinned && <span className="detail-tag">置顶</span>}
+                              {sc.state === 'ringing' && <BellRing size={14} strokeWidth={1.75} style={{ color: 'var(--ui-status-danger-fg)' }} />}
+                            </div>
+                            <div className="field-hint truncate">{subtitle}</div>
                           </div>
-                          <div className="field-hint truncate">{subtitle}</div>
-                        </div>
-                        <div className="schedule-actions">
-                          {sc.state === 'ringing' ? (
-                            <>
-                              <IconActionButton ariaLabel={`延后 ${sc.title} ${sc.snooze_minutes} 分钟`}
-                                onClick={() => void run(() => appStore.snoozeSchedule(sc.id, sc.snooze_minutes))}>
-                                <AlarmClockPlus size={15} strokeWidth={1.75} />
-                              </IconActionButton>
-                              <IconActionButton ariaLabel={`停止闹钟 ${sc.title}`}
-                                onClick={() => void run(() => appStore.dismissSchedule(sc.id))}>
-                                <BellOff size={15} strokeWidth={1.75} />
-                              </IconActionButton>
-                            </>
-                          ) : sc.kind === 'countdown' ? (
-                            sc.id !== focusCountdown?.id && countdownControls(sc, true)
-                          ) : (
-                            <Switch.Root
-                              className="ui-switch"
-                              checked={sc.enabled}
-                              aria-label={`启用 ${sc.title}`}
-                              onCheckedChange={(checked) => void run(() => appStore.toggleSchedule(sc.id, checked))}
-                            >
-                              <Switch.Thumb className="ui-switch-thumb" />
-                            </Switch.Root>
-                          )}
-                          <IconActionButton ariaLabel="编辑调度" onClick={() => { setEditing(sc); setFormOpen(true); }}>
-                            <Pencil size={15} strokeWidth={1.75} />
-                          </IconActionButton>
-                          <IconActionButton ariaLabel="删除调度" onClick={() => setDeleteId(sc.id)}>
-                            <Trash2 size={15} strokeWidth={1.75} />
-                          </IconActionButton>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
+                          <div className="schedule-actions">
+                            {sc.state === 'ringing' ? (
+                              <>
+                                <IconActionButton ariaLabel={`延后 ${sc.title} ${sc.snooze_minutes} 分钟`}
+                                  onClick={() => void run(() => appStore.snoozeSchedule(sc.id, sc.snooze_minutes))}>
+                                  <AlarmClockPlus size={15} strokeWidth={1.75} />
+                                </IconActionButton>
+                                <IconActionButton ariaLabel={`停止闹钟 ${sc.title}`}
+                                  onClick={() => void run(() => appStore.dismissSchedule(sc.id))}>
+                                  <BellOff size={15} strokeWidth={1.75} />
+                                </IconActionButton>
+                              </>
+                            ) : sc.kind === 'countdown' ? (
+                              !isPinned && countdownControls(sc, true)
+                            ) : (
+                              <Switch.Root
+                                className="ui-switch"
+                                checked={sc.enabled}
+                                aria-label={`启用 ${sc.title}`}
+                                onCheckedChange={(checked) => void run(() => appStore.toggleSchedule(sc.id, checked))}
+                              >
+                                <Switch.Thumb className="ui-switch-thumb" />
+                              </Switch.Root>
+                            )}
+                            <IconActionButton ariaLabel="编辑调度" onClick={() => { setEditing(sc); setFormOpen(true); }}>
+                              <Pencil size={15} strokeWidth={1.75} />
+                            </IconActionButton>
+                            <IconActionButton ariaLabel="删除调度" className="danger" onClick={() => setDeleteId(sc.id)}>
+                              <Trash2 size={15} strokeWidth={1.75} />
+                            </IconActionButton>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <MobileFab ariaLabel="新建调度" onClick={() => { setEditing(null); setFormOpen(true); }} />

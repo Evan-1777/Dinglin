@@ -1,9 +1,9 @@
-export function BrandMark({ className = '' }: { className?: string }) {
+export function BrandMark({ className = '', size = 20 }: { className?: string; size?: number }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       fill="currentColor"
       className={className}
       role="img"

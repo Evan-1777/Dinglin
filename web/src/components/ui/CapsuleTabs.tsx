@@ -11,6 +11,7 @@ interface CapsuleTabsProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
+  stretch?: boolean;
   ariaLabel: string;
 }
 
@@ -19,6 +20,7 @@ export function CapsuleTabs<T extends string>({
   value,
   onChange,
   size = 'md',
+  stretch = false,
   ariaLabel,
 }: CapsuleTabsProps<T>) {
   const railRef = useRef<HTMLDivElement>(null);
@@ -62,7 +64,7 @@ export function CapsuleTabs<T extends string>({
       ref={railRef}
       role="tablist"
       aria-label={ariaLabel}
-      className={`capsule-tabs ${size === 'sm' ? 'sm' : ''}`}
+      className={`capsule-tabs ${size === 'sm' ? 'sm' : ''} ${stretch ? 'stretch' : ''}`}
       onKeyDown={onKeyDown}
     >
       {thumb && (
@@ -85,7 +87,7 @@ export function CapsuleTabs<T extends string>({
         >
           <span>{opt.label}</span>
           {opt.count !== undefined && opt.count > 0 && (
-            <span className="tabular-nums muted">{opt.count}</span>
+            <span className="capsule-tab-count tabular-nums">{opt.count}</span>
           )}
         </button>
       ))}

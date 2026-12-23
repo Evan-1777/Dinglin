@@ -61,7 +61,17 @@ export function ThemeProvider({
     root.setAttribute('data-theme', 'mono');
     if (pref === 'system') root.removeAttribute('data-appearance');
     else root.setAttribute('data-appearance', pref);
+    root.classList.add('theme-switching');
     root.classList.toggle('dark', appearance === 'dark');
+    const raf = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      root.classList.remove('theme-switching');
+    };
   }, [pref, appearance]);
 
   const value = useMemo<ThemeContextValue>(() => ({

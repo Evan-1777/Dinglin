@@ -48,11 +48,12 @@ export function ConnectScreen() {
     <div className="connect-screen safe-top safe-bottom">
       <div className="connect-card">
         <div className="connect-head">
-          <BrandMark />
+          <span className="brand-badge lg" aria-hidden="true"><BrandMark size={20} /></span>
           <span className="connect-title">Dinglin</span>
         </div>
         <CapsuleTabs<Mode>
           ariaLabel="连接方式"
+          stretch
           value={mode}
           onChange={(v) => { setMode(v); setErrors({}); }}
           options={[{ value: 'key', label: '密钥连接' }, { value: 'pairing', label: '配对码绑定' }]}
@@ -126,7 +127,7 @@ export function ConnectScreen() {
             </>
           )}
 
-          <button type="submit" className="btn btn-solid" disabled={busy} aria-label={mode === 'key' ? '连接' : '绑定并连接'}>
+          <button type="submit" className="btn btn-solid btn-lg" disabled={busy} aria-label={mode === 'key' ? '连接' : '绑定并连接'}>
             {busy && <span className="spinner" aria-hidden="true" />}
             {mode === 'key' ? '连接' : '绑定并连接'}
           </button>

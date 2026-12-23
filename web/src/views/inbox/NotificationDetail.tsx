@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BellOff, Check, ChevronDown, Clock3, Trash2 } from 'lucide-react';
+import { ArrowLeft, BellOff, Check, ChevronDown, Clock3, Inbox, Trash2, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import type { DinglinNotification, DinglinReceipt, DinglinSettings, DinglinSource } from '@/domain/models';
 import { formatAbsolute, formatRelative, minutesUntilTomorrowMorning } from '@/domain/time';
@@ -37,9 +37,14 @@ export function NotificationDetail({
   if (!notification) {
     return (
       <div className="detail-placeholder">
+        <div className="detail-placeholder-emblem" aria-hidden="true">
+          <Inbox size={24} strokeWidth={1.6} />
+        </div>
         <div className="detail-placeholder-count tabular-nums">{unreadCount}</div>
-        <div className="muted">未读通知</div>
-        <div className="detail-placeholder-keys mono muted"><kbd>J</kbd><kbd>K</kbd><kbd>E</kbd><kbd>/</kbd></div>
+        <div className="detail-placeholder-label">未读通知</div>
+        <div className="detail-placeholder-keys" aria-hidden="true">
+          <kbd>J</kbd><kbd>K</kbd><kbd>E</kbd><kbd>/</kbd>
+        </div>
       </div>
     );
   }
@@ -69,7 +74,7 @@ export function NotificationDetail({
     <article className={`notification-detail ${drillDown ? 'drill-down' : ''}`} data-testid="notification-detail">
       <div className="detail-toolbar">
         {drillDown && (
-          <button type="button" className="btn btn-ghost btn-sm" aria-label="返回列表" onClick={onBack}>
+          <button type="button" className="btn btn-ghost btn-sm detail-back-btn" aria-label="返回列表" onClick={onBack}>
             <ArrowLeft size={15} strokeWidth={1.75} />返回
           </button>
         )}
@@ -97,37 +102,59 @@ export function NotificationDetail({
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
-        <IconActionButton ariaLabel="删除通知" onClick={() => onDelete(notification.id)}>
+        <IconActionButton ariaLabel="删除通知" className="danger" onClick={() => onDelete(notification.id)}>
           <Trash2 size={16} strokeWidth={1.75} />
+        </IconActionButton>
+        <IconActionButton ariaLabel="关闭详情" className="desktop-only" onClick={onBack}>
+          <X size={15} strokeWidth={1.75} />
         </IconActionButton>
       </div>
 
       <div className="detail-scroll">
         <div className="detail-body">
-          <div className="detail-meta row gap-2">
-            {source && <span className="row gap-1 secondary"><span className="status-dot" style={{ background: source.color }} aria-hidden="true" />{source.name}</span>}
-            <span className="muted mono tabular-nums" title={formatAbsolute(notification.created_at)}>{formatAbsolute(notification.created_at)}</span>
-            <span className="muted">{formatRelative(notification.created_at)}</span>
-            <span className="detail-status">{STATUS_LABEL[notification.status] ?? notification.status}</span>
-            {notification.category && <span className="detail-tag">{notification.category}</span>}
+          <div className="detail-header">
+            <div className="detail-meta row gap-2">
+              {source && (
+                <span className="detail-source-pill">
+                  <span className="sidebar-source-dot" style={{ background: source.color, width: 7, height: 7 }} aria-hidden="true" />
+                  {source.name}
+                </span>
+              )}
+              <span className="muted mono tabular-nums" title={formatAbsolute(notification.created_at)}>{formatAbsolute(notification.created_at)}</span>
+              <span className="muted">{formatRelative(notification.created_at)}</span>
+              {notification.priority === 'critical' && <span className="detail-tag priority-critical">紧急</span>}
+              <span className={`detail-tag status-${notification.status}`}>{STATUS_LABEL[notification.status] ?? notification.status}</span>
+              {notification.category && <span className="detail-tag">{notification.category}</span>}
+            </div>
+            <h2 className="detail-title">{notification.title}</h2>
           </div>
-          <h2 className="detail-title">{notification.title}</h2>
+
           <p className="detail-text">{notification.body}</p>
+
           {notification.snoozed_until && (
-            <div className="detail-snoozed row gap-1"><BellOff size={14} strokeWidth={1.75} />延后至 {formatAbsolute(notification.snoozed_until)}</div>
+            <div className="detail-snoozed">
+              <BellOff size={14} strokeWidth={1.75} />延后至 {formatAbsolute(notification.snoozed_until)}
+            </div>
           )}
 
           {notification.actions && notification.actions.length > 0 && (
             <div className="detail-actions">
-              {notification.actions.map((a) => (
-                <button key={a.id} type="button" className="btn btn-soft" onClick={() => void runQuickAction(a)}>{a.label}</button>
+              {notification.actions.map((a, idx) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  className={`btn ${idx === 0 ? 'btn-solid' : 'btn-outline'}`}
+                  onClick={() => void runQuickAction(a)}
+                >
+                  {a.label}
+                </button>
               ))}
             </div>
           )}
 
           {notification.metadata && Object.keys(notification.metadata).length > 0 && (
             <details className="detail-metadata">
-              <summary className="row gap-1">元数据 <ChevronDown size={14} strokeWidth={1.75} /></summary>
+              <summary>元数据 <ChevronDown size={14} strokeWidth={1.75} /></summary>
               <dl>
                 {Object.entries(notification.metadata).map(([k, v]) => (
                   <div key={k}><dt>{k}</dt><dd className="mono">{typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>
@@ -141,7 +168,8 @@ export function NotificationDetail({
               <div className="section-title">回执记录</div>
               <ul>
                 {receipts.map((r) => (
-                  <li key={r.id} className="row gap-2">
+                  <li key={r.id}>
+                    <span className="receipt-dot" aria-hidden="true" />
                     <span>{r.action_label || r.action_id}</span>
                     <span className="muted mono tabular-nums">{formatAbsolute(r.created_at)}</span>
                   </li>
