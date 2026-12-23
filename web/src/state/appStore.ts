@@ -12,8 +12,8 @@ import type {
   NotificationStatus,
   SyncEvent,
 } from '@/domain/models';
-import { ApiClient } from '@/services/apiClient';
-import { SyncEngine } from '@/services/syncEngine';
+import { ApiClient, ApiError } from '@/services/apiClient';
+import { SyncEngine, type SyncEventMeta } from '@/services/syncEngine';
 import { AudioRinger, showDesktopNotification } from '@/services/webPlatform';
 
 export const STORAGE_KEYS = {
@@ -88,6 +88,9 @@ export class AppStore {
   private replaceState: (url: string) => void;
   private realtimeEnabled: boolean;
   private settingsTimer?: number;
+  private sessionSeq = 0;
+  private settingsReqSeq = 0;
+  private refreshReqSeq = 0;
   onNotice?: (message: string, tone?: 'info' | 'success' | 'danger') => void;
 
   constructor(options: AppStoreOptions = {}) {
@@ -172,37 +175,45 @@ export class AppStore {
   }
 
   async connectWithKey(serverUrl: string, token: string, opts?: { realtime?: boolean }) {
+    const session = ++this.sessionSeq;
     this.setState({ loading: true, error: null });
     this.api.updateCredentials(serverUrl, token);
     try {
       await this.api.healthz();
+      if (session !== this.sessionSeq) return;
       this.persistCredentials(serverUrl, token, this.state.deviceId);
       this.setState({ serverUrl, token, connected: true, connectionStatus: 'connecting' });
       await this.refreshAll();
+      if (session !== this.sessionSeq) return;
       await this.consumeDeepLink();
+      if (session !== this.sessionSeq) return;
       if (opts?.realtime ?? this.realtimeEnabled) this.startSync();
       this.setState({ loading: false, error: null });
     } catch (err) {
-      this.setState({ loading: false, connected: false, connectionStatus: 'disconnected' });
+      if (session === this.sessionSeq) this.setState({ loading: false, connected: false, connectionStatus: 'disconnected' });
       throw err;
     }
   }
 
   async connectWithPairingCode(serverUrl: string, code: string, name: string, opts?: { realtime?: boolean }) {
+    const session = ++this.sessionSeq;
     this.setState({ loading: true, error: null });
     this.api.updateCredentials(serverUrl, '');
     try {
       const pair = await this.api.pairDevice({ code, name, platform: 'web', has_gms: false });
+      if (session !== this.sessionSeq) return;
       const token = pair.device_token;
       this.persistCredentials(serverUrl, token, pair.device_id);
       this.setState({ serverUrl, token, deviceId: pair.device_id, connected: true, connectionStatus: 'connecting' });
       this.api.updateCredentials(serverUrl, token);
       await this.refreshAll();
+      if (session !== this.sessionSeq) return;
       await this.consumeDeepLink();
+      if (session !== this.sessionSeq) return;
       if (opts?.realtime ?? this.realtimeEnabled) this.startSync();
       this.setState({ loading: false, error: null });
     } catch (err) {
-      this.setState({ loading: false, connected: false, connectionStatus: 'disconnected' });
+      if (session === this.sessionSeq) this.setState({ loading: false, connected: false, connectionStatus: 'disconnected' });
       throw err;
     }
   }
@@ -214,6 +225,9 @@ export class AppStore {
 
   disconnect() {
     window.clearTimeout(this.settingsTimer);
+    this.sessionSeq++;
+    this.settingsReqSeq++;
+    this.refreshReqSeq++;
     this.sync?.stop();
     this.sync = null;
     writeStorage(STORAGE_KEYS.authToken, '');
@@ -223,6 +237,7 @@ export class AppStore {
       connectionStatus: 'disconnected',
       token: '',
       deviceId: '',
+      error: null,
       pendingSettings: undefined,
       savingSettings: undefined,
       settingsSaved: false,
@@ -232,12 +247,16 @@ export class AppStore {
       devices: [],
       receiptsByNotification: {},
       selectedNotificationId: null,
+      selectedSourceId: null,
       lastSeq: 0,
     });
     writeStorage(STORAGE_KEYS.lastSeq, '');
   }
 
   async refreshAll() {
+    const session = this.sessionSeq;
+    const reqSeq = ++this.refreshReqSeq;
+    const settingsSeq = this.settingsReqSeq;
     const [notifications, schedules, sources, devices, snap] = await Promise.all([
       this.api.listNotifications({ limit: 200 }),
       this.api.listSchedules(),
@@ -245,22 +264,45 @@ export class AppStore {
       this.api.listDevices(),
       this.api.getSettings(),
     ]);
+    if (session !== this.sessionSeq || reqSeq !== this.refreshReqSeq) return;
     const prev = this.state.receiptsByNotification;
-    this.setState({
+    const patch: Partial<Omit<AppState, 'ringingAlarm'>> = {
       notifications: sortNotifications(notifications),
       schedules,
       sources,
       devices,
-      settings: snap.settings,
       channels: snap.channels,
+      error: null,
       receiptsByNotification: prev,
-    });
+    };
+    if (settingsSeq === this.settingsReqSeq && !this.state.savingSettings) {
+      patch.settings = snap.settings;
+    }
+    this.setState(patch);
   }
 
   async syncNow() {
     if (this.sync) {
+      const session = this.sessionSeq;
+      const reqSeq = ++this.refreshReqSeq;
+      const settingsSeq = this.settingsReqSeq;
       await this.sync.catchUp();
-      await this.refreshAll();
+      const [sources, devices, snap] = await Promise.all([
+        this.api.listSources(),
+        this.api.listDevices(),
+        this.api.getSettings(),
+      ]);
+      if (session !== this.sessionSeq || reqSeq !== this.refreshReqSeq) return;
+      const patch: Partial<Omit<AppState, 'ringingAlarm'>> = {
+        sources,
+        devices,
+        channels: snap.channels,
+        error: null,
+      };
+      if (settingsSeq === this.settingsReqSeq && !this.state.savingSettings) {
+        patch.settings = snap.settings;
+      }
+      this.setState(patch);
     } else {
       await this.refreshAll();
     }
@@ -269,7 +311,7 @@ export class AppStore {
   startSync() {
     this.sync?.stop();
     this.sync = new SyncEngine(this.api, {
-      onEvent: (ev) => this.applySyncEvent(ev),
+      onEvent: (ev, meta) => this.applySyncEvent(ev, meta),
       onStatus: (status) => this.setConnectionStatus(status),
     });
     this.sync.setLastSeq(this.state.lastSeq);
@@ -298,28 +340,54 @@ export class AppStore {
     }
     if (tab === 'schedules') this.setState({ view: 'schedules' });
     if (notificationId) {
+      const session = this.sessionSeq;
+      let target = this.state.notifications.find((n) => n.id === notificationId);
+      if (!target) {
+        try {
+          target = await this.api.getNotification(notificationId);
+          if (session !== this.sessionSeq || !this.state.connected) return;
+          const exists = this.state.notifications.some((n) => n.id === target!.id);
+          if (!exists) {
+            this.setState({ notifications: sortNotifications([target, ...this.state.notifications]) });
+          }
+        } catch (err) {
+          if (session !== this.sessionSeq || !this.state.connected) return;
+          if (err instanceof ApiError && err.status === 404) {
+            this.setState({ view: 'inbox', selectedNotificationId: null });
+            this.onNotice?.('该通知不存在或已删除', 'danger');
+            return;
+          }
+          this.setState({ view: 'inbox', selectedNotificationId: null });
+          this.onNotice?.(err instanceof Error ? err.message : '加载通知失败', 'danger');
+          return;
+        }
+      }
       this.setState({ view: 'inbox', selectedNotificationId: notificationId });
-      const target = this.state.notifications.find((n) => n.id === notificationId);
       if (target && target.status === 'unread') {
         try { await this.batchNotifications('read', [notificationId]); } catch { /* ignore */ }
       }
     }
   }
 
-  applySyncEvent(raw: SyncEvent) {
+  applySyncEvent(raw: SyncEvent, meta?: SyncEventMeta) {
     this.advanceSeq(raw.seq);
+    const replaying = Boolean(meta?.replaying);
     const p = (raw.payload && typeof raw.payload === 'object' ? raw.payload : {}) as Record<string, any>;
     switch (raw.event_type) {
       case 'notification.created': {
         const notif = (p.id ? p : raw.payload) as DinglinNotification;
         if (!notif?.id) return;
         const exists = this.state.notifications.some((n) => n.id === notif.id);
+        // During replay after refreshAll, avoid downgrading an already-loaded record to its initial unread snapshot.
+        if (replaying && exists) break;
         this.setState({
           notifications: exists
             ? this.state.notifications.map((n) => n.id === notif.id ? notif : n)
             : sortNotifications([notif, ...this.state.notifications]),
         });
-        showDesktopNotification(notif.title, notif.body, notif.priority, this.state.settings);
+        if (!replaying) {
+          showDesktopNotification(notif.title, notif.body, notif.priority, this.state.settings);
+        }
         break;
       }
       case 'notification.deleted': {
@@ -368,7 +436,7 @@ export class AppStore {
             : [...list, receipt];
           this.setState({ receiptsByNotification: { ...this.state.receiptsByNotification, [receipt.notification_id]: next } });
         }
-        if (notif?.id) {
+        if (notif?.id && !replaying) {
           this.setState({
             notifications: this.state.notifications.map((n) => n.id === notif.id
               ? { ...n, status: notif.status, snoozed_until: notif.snoozed_until }
@@ -380,8 +448,10 @@ export class AppStore {
       case 'schedule.upsert': {
         const sc = (p.id ? p : raw.payload) as DinglinSchedule;
         if (!sc?.id) return;
-        const exists = this.state.schedules.some((s) => s.id === sc.id);
-        const schedules = exists
+        const existing = this.state.schedules.find((s) => s.id === sc.id);
+        // Never downgrade a newer schedule snapshot during replay (avoids falsely ringing already-dismissed alarms).
+        if (existing && (replaying || existing.version > sc.version) && existing.version >= sc.version) break;
+        const schedules = existing
           ? this.state.schedules.map((s) => s.id === sc.id ? sc : s)
           : [...this.state.schedules, sc];
         this.setState({ schedules });
@@ -578,10 +648,10 @@ export class AppStore {
     this.scheduleSettingsSave();
   }
 
-  private scheduleSettingsSave() {
+  private scheduleSettingsSave(delayMs = 500) {
     window.clearTimeout(this.settingsTimer);
     if (this.state.savingSettings) return;
-    this.settingsTimer = window.setTimeout(() => void this.flushSettings(), 500);
+    this.settingsTimer = window.setTimeout(() => void this.flushSettings(), delayMs);
   }
 
   private async flushSettings() {
@@ -607,19 +677,26 @@ export class AppStore {
     }
     if (this.state.savingSettings !== delta) return;
     this.setState({ savingSettings: undefined, settingsSaved: saved && !this.state.pendingSettings });
-    if (this.state.pendingSettings) this.scheduleSettingsSave();
+    if (this.state.pendingSettings) this.scheduleSettingsSave(150);
     else if (saved) this.settingsTimer = window.setTimeout(() => this.setState({ settingsSaved: false }), 1800);
   }
 
   async saveSettingsDelta(patch: Partial<DinglinSettings>) {
-    const { token, serverUrl } = this.state;
+    const session = this.sessionSeq;
+    const reqSeq = ++this.settingsReqSeq;
     const settings = await this.api.updateSettings(patch);
-    if (this.state.token === token && this.state.serverUrl === serverUrl) this.setState({ settings });
+    // Ignore stale out-of-order responses or responses from a previous session.
+    if (session === this.sessionSeq && reqSeq === this.settingsReqSeq) {
+      this.setState({ settings });
+    }
     return settings;
   }
 
   dispose() {
     window.clearTimeout(this.settingsTimer);
+    this.sessionSeq++;
+    this.settingsReqSeq++;
+    this.refreshReqSeq++;
     this.sync?.stop();
     this.ringer.stopLoop();
   }

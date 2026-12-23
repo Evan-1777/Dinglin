@@ -149,4 +149,56 @@ describe('Workbench interactions', () => {
     await user.click(screen.getByRole('button', { name: '停止闹钟' }));
     expect(dismiss).toHaveBeenCalledWith('sc1');
   });
+
+  it('inbox opens snooze menu and confirms mark-all-read & clear-read with scope', async () => {
+    const user = userEvent.setup();
+    const submitReceipt = vi.spyOn(appStore, 'submitReceipt').mockResolvedValue({
+      receipt: { id: 'r1', notification_id: 'n1', action_id: 'snooze', created_at: '2026-01-01T00:00:00Z' },
+      notification: notif('n1', { status: 'snoozed' }),
+    });
+    const markAll = vi.spyOn(appStore, 'markAllRead').mockResolvedValue(1);
+    const clearRead = vi.spyOn(appStore, 'clearRead').mockResolvedValue(1);
+    renderView(<AppShell><InboxView /></AppShell>, {
+      selectedNotificationId: 'n1',
+      selectedSourceId: 'src1',
+      sources: [sampleSource],
+      notifications: [
+        notif('n1', { source_id: 'src1', status: 'unread', title: '未读一' }),
+        notif('n2', { source_id: 'src1', status: 'read', title: '已读一' }),
+        notif('n3', { source_id: 'src1', status: 'snoozed', title: '延后一' }),
+      ],
+    });
+    await user.click(screen.getByRole('button', { name: '延后通知' }));
+    await user.click(await screen.findByRole('menuitem', { name: '15 分钟' }));
+    expect(submitReceipt).toHaveBeenCalledWith('n1', 'snooze', 15);
+
+    await user.click(screen.getByRole('button', { name: '更多操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '全部标为已读' }));
+    const readAllDlg = await screen.findByRole('alertdialog');
+    expect(readAllDlg).toHaveTextContent('来源「CI 构建」的 1 条未读通知');
+    await user.click(within(readAllDlg).getByRole('button', { name: '全部标为已读' }));
+    expect(markAll).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: '更多操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '清空已读' }));
+    const clearDlg = await screen.findByRole('alertdialog');
+    expect(clearDlg).toHaveTextContent('1 条已读通知');
+    expect(clearDlg).toHaveTextContent('未读、延后中与已回执通知不会被删除');
+    await user.click(within(clearDlg).getByRole('button', { name: '清空已读' }));
+    expect(clearRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('settings invalid DND time retains original value with accessible error', async () => {
+    const user = userEvent.setup();
+    renderView(<AppShell><SettingsView /></AppShell>, {
+      settings: { ...baseState.settings, dnd_enabled: true },
+    });
+    const startInput = screen.getByRole('textbox', { name: '免打扰开始时间' });
+    await user.clear(startInput);
+    await user.type(startInput, '25:99');
+    expect(startInput).toHaveAttribute('aria-invalid', 'true');
+    const errId = startInput.getAttribute('aria-describedby');
+    expect(errId).toBeTruthy();
+    expect(document.getElementById(errId!)).toHaveTextContent('保留 23:00');
+  });
 });

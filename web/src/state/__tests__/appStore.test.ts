@@ -27,6 +27,7 @@ function makeApi() {
   return {
     healthz: vi.fn().mockResolvedValue({ status: 'ok' }),
     listNotifications: vi.fn().mockResolvedValue([notif('1', { status: 'unread' })]),
+    getNotification: vi.fn(),
     listSchedules: vi.fn().mockResolvedValue([]),
     listSources: vi.fn().mockResolvedValue([]),
     listDevices: vi.fn().mockResolvedValue([]),
@@ -130,5 +131,68 @@ describe('AppStore', () => {
     await store.saveSettingsDelta({ default_snooze_minutes: 720 });
     expect(api.updateSettings).toHaveBeenCalledWith({ default_snooze_minutes: 720 });
     expect(store.getState().settings.default_snooze_minutes).toBe(720);
+  });
+
+  it('fetches missing deep-linked notification and handles 404 gracefully', async () => {
+    const api = makeApi();
+    api.getNotification.mockResolvedValueOnce(notif('999', { status: 'unread', title: '历史通知' }));
+    const replaceState = vi.fn();
+    const store = new AppStore({ api, ringer: makeRinger(), realtime: false, search: '?notification=999', replaceState });
+    await store.connectWithKey('http://127.0.0.1:8080', 'master-key');
+    expect(api.getNotification).toHaveBeenCalledWith('999');
+    expect(store.getState().selectedNotificationId).toBe('999');
+    expect(store.getState().notifications.some((n) => n.id === '999')).toBe(true);
+    expect(api.batchNotifications).toHaveBeenCalledWith('read', ['999']);
+
+    const { ApiError } = await import('@/services/apiClient');
+    const api404 = makeApi();
+    api404.getNotification.mockRejectedValueOnce(new ApiError(404, 'not_found', 'missing'));
+    const store2 = new AppStore({ api: api404, ringer: makeRinger(), realtime: false, search: '?notification=404', replaceState });
+    const notices: string[] = [];
+    store2.onNotice = (m) => notices.push(m);
+    await store2.connectWithKey('http://127.0.0.1:8080', 'master-key');
+    expect(store2.getState().selectedNotificationId).toBeNull();
+    expect(notices[0]).toContain('不存在');
+  });
+
+  it('preserves concurrent sync updates on failed optimistic write and replay', async () => {
+    const api = makeApi();
+    let rejectReq!: (e: Error) => void;
+    api.batchNotifications.mockImplementationOnce(() => new Promise((_, rej) => { rejectReq = rej; }));
+    const store = new AppStore({ api, ringer: makeRinger(), realtime: false });
+    await store.refreshAll();
+    const pending = store.markNotificationRead('1', true);
+    // Sync event replaces object reference while optimistic write is in flight.
+    store.applySyncEvent(ev(2, 'notifications.batch_updated', 'batch', { ids: ['1'], status: 'snoozed' }));
+    rejectReq(new Error('fail'));
+    await expect(pending).rejects.toThrow('fail');
+    expect(store.getState().notifications.find((n) => n.id === '1')?.status).toBe('snoozed');
+
+    // Replaying initial created event must not overwrite already-loaded record.
+    store.applySyncEvent(ev(1, 'notification.created', '1', notif('1', { status: 'unread' })), { replaying: true });
+    expect(store.getState().notifications.find((n) => n.id === '1')?.status).toBe('snoozed');
+
+    // Replaying older schedule version must not falsely ring a dismissed alarm.
+    store.applySyncEvent(ev(3, 'schedule.upsert', 'sc1', schedule('sc1', { state: 'completed', enabled: false, version: 3 })));
+    store.applySyncEvent(ev(2, 'schedule.upsert', 'sc1', schedule('sc1', { state: 'ringing', version: 2 })), { replaying: true });
+    expect(store.getState().ringingAlarm).toBeNull();
+    expect(store.getState().schedules.find((s) => s.id === 'sc1')?.version).toBe(3);
+  });
+
+  it('ignores slow out-of-order settings PATCH responses', async () => {
+    const api = makeApi();
+    let resolveSlow!: (v: unknown) => void;
+    let resolveFast!: (v: unknown) => void;
+    api.updateSettings
+      .mockImplementationOnce(() => new Promise((r) => { resolveSlow = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveFast = r; }));
+    const store = new AppStore({ api, ringer: makeRinger(), realtime: false });
+    const slow = store.saveSettingsDelta({ default_snooze_minutes: 20 });
+    const fast = store.saveSettingsDelta({ default_snooze_minutes: 90 });
+    resolveFast({ dnd_enabled: false, dnd_start: '23:00', dnd_end: '07:00', default_snooze_minutes: 90, retention_days: 30 });
+    await fast;
+    resolveSlow({ dnd_enabled: false, dnd_start: '23:00', dnd_end: '07:00', default_snooze_minutes: 20, retention_days: 30 });
+    await slow;
+    expect(store.getState().settings.default_snooze_minutes).toBe(90);
   });
 });

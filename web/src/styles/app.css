@@ -132,7 +132,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   transition: background var(--ui-motion-duration-fast) var(--ui-motion-easing-standard),
               color var(--ui-motion-duration-fast) var(--ui-motion-easing-standard);
 }
-.icon-action:hover:not(:disabled), .icon-action[data-state='active'] {
+.icon-action:hover:not(:disabled), .icon-action[data-state='active'], .icon-action[data-state='open'] {
   background: var(--ui-surface-interactive-hover);
   color: var(--ui-text-primary);
 }
@@ -649,6 +649,17 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .notification-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--ui-space-1); }
 .notification-row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
 .notification-row-title { font-size: var(--ui-font-size-sm); font-weight: var(--ui-font-weight-semibold); color: var(--ui-text-primary); }
+.notification-row.read .notification-row-title { font-weight: var(--ui-font-weight-medium); color: var(--ui-text-secondary); }
+.notification-row.read .notification-row-sub { color: var(--ui-text-muted); }
+.row-status-tag {
+  padding: 1px 6px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
 .notification-row-sub { font-size: var(--ui-font-size-xs); color: var(--ui-text-secondary); }
 .notification-row-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); font-size: var(--ui-font-size-xs); color: var(--ui-text-muted); }
 .notification-row-actions { display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--ui-motion-duration-fast); }

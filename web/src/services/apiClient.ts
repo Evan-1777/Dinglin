@@ -92,6 +92,11 @@ export class ApiClient {
       .then((d) => d.notifications);
   }
 
+  getNotification(id: string) {
+    return this.request<{ notification: DinglinNotification }>('GET', `/api/v1/notifications/${encodeURIComponent(id)}`)
+      .then((d) => d.notification);
+  }
+
   markAllRead(sourceId?: string) {
     return this.request<{ updated: number }>('POST', '/api/v1/notifications/read-all', {
       body: sourceId ? { source_id: sourceId } : {},

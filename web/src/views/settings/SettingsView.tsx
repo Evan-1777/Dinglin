@@ -96,20 +96,22 @@ export function SettingsView() {
           </div>
           {draft.dnd_enabled && (
             <div className="settings-line">
-              <div className="field" style={{ width: 110 }}>
+              <div className="field" style={{ width: 132 }}>
                 <label className="field-label" htmlFor="dnd-start">开始</label>
                 <input id="dnd-start" className="input mono tabular-nums" aria-label="免打扰开始时间" value={invalidTimes.dnd_start ?? draft.dnd_start}
                   aria-invalid={invalidTimes.dnd_start !== undefined}
+                  aria-describedby={invalidTimes.dnd_start !== undefined ? 'dnd-start-err' : undefined}
                   onChange={(e) => updateDndTime('dnd_start', e.target.value)} />
-                {invalidTimes.dnd_start !== undefined && <span className="field-error">格式 HH:MM</span>}
+                {invalidTimes.dnd_start !== undefined && <span id="dnd-start-err" className="field-error">格式 HH:MM，保留 {draft.dnd_start}</span>}
               </div>
               <span className="muted">—</span>
-              <div className="field" style={{ width: 110 }}>
+              <div className="field" style={{ width: 132 }}>
                 <label className="field-label" htmlFor="dnd-end">结束</label>
                 <input id="dnd-end" className="input mono tabular-nums" aria-label="免打扰结束时间" value={invalidTimes.dnd_end ?? draft.dnd_end}
                   aria-invalid={invalidTimes.dnd_end !== undefined}
+                  aria-describedby={invalidTimes.dnd_end !== undefined ? 'dnd-end-err' : undefined}
                   onChange={(e) => updateDndTime('dnd_end', e.target.value)} />
-                {invalidTimes.dnd_end !== undefined && <span className="field-error">格式 HH:MM</span>}
+                {invalidTimes.dnd_end !== undefined && <span id="dnd-end-err" className="field-error">格式 HH:MM，保留 {draft.dnd_end}</span>}
               </div>
             </div>
           )}

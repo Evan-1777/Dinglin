@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 
 interface PrecisionSliderProps {
@@ -29,8 +29,11 @@ export function PrecisionSlider({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(value));
   const [inputError, setInputError] = useState('');
+  const labelId = useId();
+  const errorId = useId();
   const trackRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const readoutRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!editing) setDraft(String(value));
@@ -45,6 +48,11 @@ export function PrecisionSlider({
     return Math.min(inputMax, Math.max(inputMin, Math.round((bounded - min) / step) * step + min));
   };
 
+  const snapInput = (raw: number) => Math.min(
+    inputMax,
+    Math.max(inputMin, Math.round((raw - inputMin) / step) * step + inputMin),
+  );
+
   const ratio = max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0;
   const fillWidth = `max(${Math.max(8, Math.min(100, ratio * 100))}%, var(--ui-slider-fill-min-width))`;
   const showDetent = Math.abs(value - defaultValue) >= step / 2;
@@ -56,21 +64,23 @@ export function PrecisionSlider({
     onChange(snap(min + p * (max - min)));
   };
 
-  const commitDraft = () => {
-    const parsed = Number(draft.trim());
-    if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < inputMin || parsed > inputMax) {
-      setInputError(`${inputMin}–${inputMax}`);
+  const commitDraft = (restoreFocus = false) => {
+    const trimmed = draft.trim();
+    const parsed = Number(trimmed);
+    if (!trimmed || !Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < inputMin || parsed > inputMax) {
+      setInputError(`范围 ${inputMin}–${inputMax}，保留原值 ${value}${unit}`);
       return;
     }
     setInputError('');
     setEditing(false);
     if (parsed !== value) onChange(parsed);
+    if (restoreFocus) window.setTimeout(() => readoutRef.current?.focus(), 0);
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     let next: number | null = null;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = snap(value + step);
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = snap(value - step);
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = snapInput(value + step);
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = snapInput(value - step);
     else if (event.key === 'Home') next = min;
     else if (event.key === 'End') next = max;
     if (next === null) return;
@@ -81,7 +91,7 @@ export function PrecisionSlider({
   return (
     <div className="precision-slider">
       <div className="precision-head">
-        <span className="precision-label" id={`${label}-label`}>{label}</span>
+        <span className="precision-label" id={labelId}>{label}</span>
         <div className="precision-readout-row">
           {editing ? (
             <>
@@ -90,18 +100,25 @@ export function PrecisionSlider({
                 className="precision-input tabular-nums"
                 aria-label={`${label}读数`}
                 aria-invalid={Boolean(inputError)}
+                aria-describedby={inputError ? errorId : undefined}
                 value={draft}
                 onChange={(e) => { setDraft(e.target.value); setInputError(''); }}
-                onBlur={commitDraft}
+                onBlur={() => commitDraft(false)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); commitDraft(); }
-                  if (e.key === 'Escape') { setEditing(false); setDraft(String(value)); setInputError(''); }
+                  if (e.key === 'Enter') { e.preventDefault(); commitDraft(true); }
+                  if (e.key === 'Escape') {
+                    setEditing(false);
+                    setDraft(String(value));
+                    setInputError('');
+                    window.setTimeout(() => readoutRef.current?.focus(), 0);
+                  }
                 }}
               />
               {unit && <span className="muted" style={{ fontSize: 'var(--ui-font-size-xs)' }}>{unit}</span>}
             </>
           ) : (
             <button
+              ref={readoutRef}
               type="button"
               className="precision-readout tabular-nums"
               aria-label={`${label}读数 ${value}${unit}，点击编辑`}
@@ -124,14 +141,13 @@ export function PrecisionSlider({
           )}
         </div>
       </div>
-      {inputError && <div className="field-error" style={{ textAlign: 'right' }}>输入范围 {inputError}</div>}
+      {inputError && <div id={errorId} className="field-error" style={{ textAlign: 'right' }}>{inputError}</div>}
       <div
         ref={trackRef}
         className="precision-track"
         role="slider"
         tabIndex={0}
-        aria-label={label}
-        aria-labelledby={`${label}-label`}
+        aria-labelledby={labelId}
         aria-valuemin={inputMin}
         aria-valuemax={inputMax}
         aria-valuenow={value}

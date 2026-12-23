@@ -1,16 +1,12 @@
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import { IconButton } from '@radix-ui/themes';
 import { Tooltip } from 'radix-ui';
 
-interface IconActionButtonProps {
+interface IconActionButtonProps extends Omit<ComponentPropsWithoutRef<'button'>, 'color' | 'aria-label'> {
   ariaLabel: string;
-  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
-  disabled?: boolean;
   active?: boolean;
-  className?: string;
-  type?: 'button' | 'submit';
-  title?: string;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function IconActionButton({
@@ -22,30 +18,36 @@ export function IconActionButton({
   className = '',
   type = 'button',
   title,
+  ref,
+  ...rest
 }: IconActionButtonProps) {
+  const restDataState = (rest as Record<string, string | undefined>)['data-state'];
+  const dataState = active ? 'active' : restDataState;
   return (
-    <Tooltip.Provider delayDuration={350}>
-      <Tooltip.Root>
-        <Tooltip.Trigger asChild>
-          <IconButton
-            type={type}
-            aria-label={ariaLabel}
-            title={title ?? ariaLabel}
-            disabled={disabled}
-            data-state={active ? 'active' : undefined}
-            variant="ghost"
-            color="gray"
-            radius="medium"
-            className={`icon-action ${className}`}
-            onClick={onClick}
-          >
-            {children}
-          </IconButton>
-        </Tooltip.Trigger>
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild>
+        <IconButton
+          {...rest}
+          ref={ref}
+          type={type}
+          aria-label={ariaLabel}
+          title={title}
+          disabled={disabled}
+          data-state={dataState}
+          variant="ghost"
+          color="gray"
+          radius="medium"
+          className={`icon-action ${className}`}
+          onClick={onClick}
+        >
+          {children}
+        </IconButton>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
         <Tooltip.Content sideOffset={6} className="glass-surface" style={{ padding: '4px 8px', borderRadius: 'var(--ui-radius-ctrl)', fontSize: 'var(--ui-font-size-xs)', zIndex: 'var(--ui-z-index-tooltip)' }}>
           {ariaLabel}
         </Tooltip.Content>
-      </Tooltip.Root>
-    </Tooltip.Provider>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }

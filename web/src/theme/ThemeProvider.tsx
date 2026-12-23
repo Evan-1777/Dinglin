@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Theme } from '@radix-ui/themes';
+import { Tooltip } from 'radix-ui';
 import radixTheme from '@ui-design/radix-theme.json';
 import type { ThemePreference } from '@/domain/models';
 
@@ -86,7 +87,9 @@ export function ThemeProvider({
 
   return (
     <ThemeContext.Provider value={value}>
-      <Theme {...themeProps}>{children}</Theme>
+      <Theme {...themeProps}>
+        <Tooltip.Provider delayDuration={350}>{children}</Tooltip.Provider>
+      </Theme>
     </ThemeContext.Provider>
   );
 }

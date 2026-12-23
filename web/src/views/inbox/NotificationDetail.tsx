@@ -79,7 +79,7 @@ export function NotificationDetail({
         </IconActionButton>
         <DropdownMenu.Root open={snoozeMenu} onOpenChange={setSnoozeMenu}>
           <DropdownMenu.Trigger asChild>
-            <IconActionButton ariaLabel="延后通知" active={snoozeMenu} onClick={() => {}}>
+            <IconActionButton ariaLabel="延后通知" active={snoozeMenu}>
               <Clock3 size={16} strokeWidth={1.75} />
             </IconActionButton>
           </DropdownMenu.Trigger>

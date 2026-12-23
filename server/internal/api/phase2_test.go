@@ -504,3 +504,45 @@ func TestNotificationDeleteBatchClearReadAndAlarmTriggeredNil(t *testing.T) {
 		t.Fatalf("expected schedule state=ringing, got %+v", scMap["state"])
 	}
 }
+
+func TestGetNotificationByID(t *testing.T) {
+	h := setupPhase2API(t)
+	rrSrc := doJSON(t, h, http.MethodPost, "/api/v1/sources", "master-key", map[string]any{
+		"slug": "deep", "name": "Deep", "kind": "webhook",
+	})
+	var srcOut struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(rrSrc.Body.Bytes(), &srcOut)
+
+	rrCreate := doJSON(t, h, http.MethodPost, "/api/v1/webhook/deep", srcOut.Token, map[string]any{
+		"title": "Deep Link Item", "body": "Body",
+	})
+	var created struct {
+		Notification struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"notification"`
+	}
+	_ = json.Unmarshal(rrCreate.Body.Bytes(), &created)
+
+	rrGet := doJSON(t, h, http.MethodGet, "/api/v1/notifications/"+created.Notification.ID, "master-key", nil)
+	if rrGet.Code != http.StatusOK {
+		t.Fatalf("get notification got %d: %s", rrGet.Code, rrGet.Body.String())
+	}
+	var got struct {
+		Notification struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"notification"`
+	}
+	_ = json.Unmarshal(rrGet.Body.Bytes(), &got)
+	if got.Notification.ID != created.Notification.ID || got.Notification.Title != "Deep Link Item" {
+		t.Fatalf("unexpected notification: %+v", got)
+	}
+
+	rrMissing := doJSON(t, h, http.MethodGet, "/api/v1/notifications/non-existent", "master-key", nil)
+	if rrMissing.Code != http.StatusNotFound {
+		t.Fatalf("missing notification expected 404, got %d: %s", rrMissing.Code, rrMissing.Body.String())
+	}
+}

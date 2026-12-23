@@ -1,5 +1,4 @@
-import { IconButton } from '@radix-ui/themes';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DropdownMenu } from 'radix-ui';
 import { ListChecks, MoreHorizontal, Search, X } from 'lucide-react';
 import { appStore, useAppStore } from '@/state/appStore';
@@ -22,8 +21,9 @@ export function InboxView() {
   const [query, setQuery] = useState('');
   const [multi, setMulti] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [confirmAction, setConfirmAction] = useState<null | { kind: 'single' | 'bulk' | 'clear'; id?: string }>(null);
+  const [confirmAction, setConfirmAction] = useState<null | { kind: 'single' | 'bulk' | 'clear' | 'readAll'; id?: string }>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const lastCursorIdxRef = useRef<number>(-1);
 
   const items = useMemo(() => state.notifications.filter((n) => {
     if (state.selectedSourceId && n.source_id !== state.selectedSourceId) return false;
@@ -39,7 +39,21 @@ export function InboxView() {
   const selected = state.notifications.find((n) => n.id === state.selectedNotificationId) ?? null;
   const sourceById = useMemo(() => new Map(state.sources.map((s) => [s.id, s])), [state.sources]);
   const activeSource = state.selectedSourceId ? sourceById.get(state.selectedSourceId) : undefined;
+  const scopeUnreadCount = useMemo(
+    () => state.notifications.filter((n) => n.status === 'unread' && (!state.selectedSourceId || n.source_id === state.selectedSourceId)).length,
+    [state.notifications, state.selectedSourceId],
+  );
+  const scopeReadCount = useMemo(
+    () => state.notifications.filter((n) => n.status === 'read' && (!state.selectedSourceId || n.source_id === state.selectedSourceId)).length,
+    [state.notifications, state.selectedSourceId],
+  );
+  const scopeLabel = activeSource ? `来源「${activeSource.name}」` : '全部来源';
+  const windowCapped = state.notifications.length >= 200;
   const filtered = filter !== 'all' || Boolean(query.trim()) || Boolean(state.selectedSourceId);
+
+  useEffect(() => {
+    lastCursorIdxRef.current = -1;
+  }, [filter, query, state.selectedSourceId]);
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); if (ok) showToast(ok, 'success'); }
@@ -47,6 +61,8 @@ export function InboxView() {
   };
 
   const selectItem = (id: string) => {
+    const idx = items.findIndex((n) => n.id === id);
+    if (idx >= 0) lastCursorIdxRef.current = idx;
     appStore.setSelectedNotification(id);
     const item = state.notifications.find((n) => n.id === id);
     if (item?.status === 'unread') void run(() => appStore.markNotificationRead(id, true), '');
@@ -65,13 +81,22 @@ export function InboxView() {
   useInboxKeyboard({
     enabled: state.view === 'inbox' && !multi,
     onNext: () => {
+      if (!items.length) return;
       const idx = items.findIndex((n) => n.id === state.selectedNotificationId);
-      const next = items[Math.min(items.length - 1, idx + 1)];
+      // When auto-read removes the selected item from the unread filter, continue from its former slot.
+      const targetIdx = idx >= 0
+        ? Math.min(items.length - 1, idx + 1)
+        : Math.min(items.length - 1, Math.max(0, lastCursorIdxRef.current));
+      const next = items[targetIdx];
       if (next) selectItem(next.id);
     },
     onPrev: () => {
+      if (!items.length) return;
       const idx = items.findIndex((n) => n.id === state.selectedNotificationId);
-      const prev = items[Math.max(0, idx <= 0 ? 0 : idx - 1)];
+      const targetIdx = idx >= 0
+        ? Math.max(0, idx - 1)
+        : Math.max(0, Math.min(items.length - 1, lastCursorIdxRef.current - 1));
+      const prev = items[targetIdx];
       if (prev) selectItem(prev.id);
     },
     onToggleRead: () => {
@@ -89,7 +114,16 @@ export function InboxView() {
     const action = confirmAction;
     setConfirmAction(null);
     if (!action) return;
-    if (action.kind === 'clear') void run(() => appStore.clearRead(), '已清空已读');
+    if (action.kind === 'readAll') {
+      void appStore.markAllRead()
+        .then((updated) => showToast(updated > 0 ? `已将 ${updated} 条标为已读` : '暂无未读通知', 'success'))
+        .catch((err) => showToast(err instanceof Error ? err.message : '操作失败', 'danger'));
+    }
+    if (action.kind === 'clear') {
+      void appStore.clearRead()
+        .then((deleted) => showToast(deleted > 0 ? `已清空 ${deleted} 条已读` : '暂无已读通知', 'success'))
+        .catch((err) => showToast(err instanceof Error ? err.message : '操作失败', 'danger'));
+    }
     if (action.kind === 'single' && action.id) void run(() => appStore.deleteNotification(action.id!), '已删除通知');
     if (action.kind === 'bulk') {
       const ids = [...selectedIds];
@@ -107,7 +141,7 @@ export function InboxView() {
             onChange={setFilter}
             options={[
               { value: 'all', label: '全部', count: state.notifications.filter((n) => !state.selectedSourceId || n.source_id === state.selectedSourceId).length },
-              { value: 'unread', label: '未读', count: state.notifications.filter((n) => n.status === 'unread' && (!state.selectedSourceId || n.source_id === state.selectedSourceId)).length },
+              { value: 'unread', label: '未读', count: scopeUnreadCount },
               { value: 'critical', label: '紧急' },
             ]}
           />
@@ -144,11 +178,11 @@ export function InboxView() {
           </IconActionButton>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
-              <IconButton className="icon-action" variant="ghost" color="gray" aria-label="更多操作" title="更多操作"><MoreHorizontal size={16} strokeWidth={1.75} /></IconButton>
+              <IconActionButton ariaLabel="更多操作"><MoreHorizontal size={16} strokeWidth={1.75} /></IconActionButton>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="menu-content glass-surface" align="end" sideOffset={6}>
-                <DropdownMenu.Item className="menu-item" onSelect={() => void run(() => appStore.markAllRead(), '已全部标为已读')}>全部标为已读</DropdownMenu.Item>
+                <DropdownMenu.Item className="menu-item" onSelect={() => setConfirmAction({ kind: 'readAll' })}>全部标为已读</DropdownMenu.Item>
                 <DropdownMenu.Item className="menu-item danger" onSelect={() => setConfirmAction({ kind: 'clear' })}>清空已读</DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -164,8 +198,8 @@ export function InboxView() {
             selectedId={state.selectedNotificationId}
             multi={multi}
             selectedIds={selectedIds}
-            loading={false}
-            error={null}
+            loading={state.loading && state.notifications.length === 0}
+            error={state.error}
             filtered={filtered}
             onRetry={() => void appStore.refreshAll()}
             onResetFilter={() => { setFilter('all'); setQuery(''); appStore.setSelectedSource(null); }}
@@ -207,9 +241,14 @@ export function InboxView() {
       <ConfirmDialog
         open={confirmAction !== null}
         onOpenChange={(open) => { if (!open) setConfirmAction(null); }}
-        title={confirmAction?.kind === 'clear' ? '清空已读通知' : confirmAction?.kind === 'bulk' ? `删除 ${selectedIds.size} 项通知` : '删除通知'}
-        description={confirmAction?.kind === 'clear' ? `${activeSource ? '来源「' + activeSource.name + '」' : '全部来源'}的已读通知将被永久移除。搜索和列表筛选不影响清空范围。` : '所选通知将被永久移除，无法恢复。'}
-        confirmLabel={confirmAction?.kind === 'clear' ? '清空已读' : confirmAction?.kind === 'bulk' ? '删除通知' : '删除通知'}
+        danger={confirmAction?.kind !== 'readAll'}
+        title={confirmAction?.kind === 'readAll' ? '全部标为已读' : confirmAction?.kind === 'clear' ? '清空已读通知' : confirmAction?.kind === 'bulk' ? `删除 ${selectedIds.size} 项通知` : '删除通知'}
+        description={confirmAction?.kind === 'readAll'
+          ? `将把${scopeLabel}${windowCapped ? `全部未读通知（已加载窗口内 ${scopeUnreadCount} 条，实际以服务端为准）` : `的 ${scopeUnreadCount} 条未读通知`}标为已读。搜索和列表筛选不影响范围；已回执与延后中通知不受影响。`
+          : confirmAction?.kind === 'clear'
+            ? `将永久移除${scopeLabel}${windowCapped ? `全部已读通知（已加载窗口内 ${scopeReadCount} 条，实际以服务端为准）` : `的 ${scopeReadCount} 条已读通知`}。仅清理「已读」记录，未读、延后中与已回执通知不会被删除。搜索和列表筛选不影响范围。`
+            : '所选通知将被永久移除，无法恢复。'}
+        confirmLabel={confirmAction?.kind === 'readAll' ? '全部标为已读' : confirmAction?.kind === 'clear' ? '清空已读' : '删除通知'}
         onConfirm={confirm}
       />
     </div>

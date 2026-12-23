@@ -480,7 +480,7 @@ func (s *Service) BatchAction(ctx context.Context, action string, ids []string) 
 	return affected, nil
 }
 
-// ClearRead deletes all non-unread notifications (optionally scoped by sourceID) and emits notifications.cleared_read.
+// ClearRead deletes only read notifications (optionally scoped by sourceID) and emits notifications.cleared_read.
 func (s *Service) ClearRead(ctx context.Context, sourceID string) (int64, error) {
 	sourceID = strings.TrimSpace(sourceID)
 	now := time.Now().UTC()

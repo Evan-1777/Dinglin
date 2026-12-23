@@ -25,6 +25,9 @@ func (s *Server) RegisterNotificationRoutes(notifySvc *notify.Service) {
 		mux.Handle("GET /api/v1/notifications", s.auth.RequireOwner(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.handleListNotifications(w, r, notifySvc)
 		})))
+		mux.Handle("GET /api/v1/notifications/{id}", s.auth.RequireOwner(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.handleGetNotification(w, r, notifySvc)
+		})))
 		mux.Handle("POST /api/v1/notifications/read-all", s.auth.RequireOwner(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.handleMarkAllRead(w, r, notifySvc)
 		})))
@@ -195,6 +198,20 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"notifications": list})
+}
+
+func (s *Server) handleGetNotification(w http.ResponseWriter, r *http.Request, notifySvc *notify.Service) {
+	id := r.PathValue("id")
+	notif, err := notifySvc.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, notify.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, "not_found", err.Error())
+			return
+		}
+		WriteError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"notification": notif})
 }
 
 func (s *Server) handleMarkAllRead(w http.ResponseWriter, r *http.Request, notifySvc *notify.Service) {

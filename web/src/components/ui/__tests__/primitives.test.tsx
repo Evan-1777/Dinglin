@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { DropdownMenu, Tooltip } from 'radix-ui';
 import { CapsuleTabs } from '@/components/ui/CapsuleTabs';
 import { PrecisionSlider } from '@/components/ui/PrecisionSlider';
 import { IconActionButton } from '@/components/ui/IconActionButton';
@@ -80,13 +81,37 @@ describe('PrecisionSlider', () => {
     screen.getByRole('slider', { name: '默认延后时长' }).focus();
     await user.keyboard('{ArrowRight}');
     expect(onChange).toHaveBeenCalledWith(21);
+    rerender(
+      <PrecisionSlider label="默认延后时长" value={720} defaultValue={10} min={1} max={60} inputMin={1} inputMax={1440} unit="分钟" onChange={onChange} />,
+    );
+    onChange.mockClear();
+    screen.getByRole('slider', { name: '默认延后时长' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onChange).toHaveBeenCalledWith(721);
+    await user.keyboard('{ArrowLeft}');
+    expect(onChange).toHaveBeenCalledWith(719);
   });
 });
 
 describe('IconActionButton', () => {
-  it('requires an accessible name', () => {
-    render(<IconActionButton ariaLabel="删除通知"><span>×</span></IconActionButton>);
-    expect(screen.getByRole('button', { name: '删除通知' })).toBeInTheDocument();
+  it('requires an accessible name and forwards props as a Radix trigger', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip.Provider delayDuration={350}>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <IconActionButton ariaLabel="延后通知"><span>⏱</span></IconActionButton>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content>
+              <DropdownMenu.Item>15 分钟</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </Tooltip.Provider>,
+    );
+    await user.click(screen.getByRole('button', { name: '延后通知' }));
+    expect(await screen.findByRole('menuitem', { name: '15 分钟' })).toBeInTheDocument();
   });
 });
 

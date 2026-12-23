@@ -84,11 +84,16 @@ describe('SyncEngine', () => {
     expect(MockWebSocket.instances[0].url).toContain('/api/v1/ws?token=master-key');
     MockWebSocket.instances[0].open();
     expect(statuses).toContain('connected');
+    await Promise.resolve();
+    await Promise.resolve();
 
     vi.advanceTimersByTime(30_000);
     expect(MockWebSocket.instances[0].sent).toEqual([JSON.stringify({ type: 'ping', ts: 12345 })]);
 
+    // Push a gapped seq (5 while lastSeq=2); SyncEngine catches up before applying seq 5.
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { events: [], latest_seq: 4, has_more: false }));
     MockWebSocket.instances[0].push({ type: 'event', seq: 5, event_type: 'schedule.upsert', entity_id: 's1', data: { id: 's1' } });
+    await vi.advanceTimersByTimeAsync(0);
     expect(engine.lastSeq).toBe(5);
     expect(events.at(-1)).toBe('schedule.upsert');
 
@@ -96,6 +101,45 @@ describe('SyncEngine', () => {
     expect(statuses.at(-1)).toBe('reconnecting');
     await vi.advanceTimersByTimeAsync(2000);
     expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
+    engine.stop();
+  });
+
+  it('deduplicates replayed seq events, marks replaying meta and coalesces overlapping catchUp', async () => {
+    const pages = [
+      {
+        events: [
+          { seq: 2, event_type: 'notification.created', entity_id: 'n2', payload: { id: 'n2' } },
+          { seq: 3, event_type: 'notification.created', entity_id: 'n3', payload: { id: 'n3' } },
+        ],
+        latest_seq: 3,
+        has_more: false,
+      },
+    ];
+    let resolveFirst!: (res: Response) => void;
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce(jsonResponse(200, { events: [], latest_seq: 3, has_more: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new ApiClient('http://127.0.0.1:8080', 'master-key');
+    const seen: Array<{ seq: number; replaying?: boolean }> = [];
+    const engine = new SyncEngine(api, {
+      onEvent: (ev, meta) => seen.push({ seq: ev.seq, replaying: meta?.replaying }),
+      WebSocketCtor: MockWebSocket as any,
+    });
+    engine.setLastSeq(2);
+    // Start manually without triggering connect's catchUp.
+    (engine as any).stopped = false;
+
+    const p1 = engine.catchUp();
+    const p2 = engine.catchUp();
+    // Overlapping call must wait for the in-flight request rather than firing in parallel.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolveFirst(jsonResponse(200, pages[0]));
+    await Promise.all([p1, p2]);
+    // Sequential follow-up pass ran once after the first completed.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // seq=2 skipped because lastSeq=2; only seq=3 emitted with replaying=true.
+    expect(seen).toEqual([{ seq: 3, replaying: true }]);
     engine.stop();
   });
 });

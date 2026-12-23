@@ -22,6 +22,12 @@ interface NotificationListProps {
   onToggleMultiId: (id: string) => void;
 }
 
+const ROW_STATUS_LABEL: Partial<Record<DinglinNotification['status'], string>> = {
+  acked: '已确认',
+  snoozed: '已延后',
+  dismissed: '已忽略',
+};
+
 export function NotificationList({
   items, sources, selectedId, multi, selectedIds, loading, error, filtered,
   onRetry, onResetFilter, onCreate, onSelect, onToggleRead, onDelete, onToggleMultiId,
@@ -42,10 +48,11 @@ export function NotificationList({
         const src = n.source_id ? sourceById.get(n.source_id) : undefined;
         const unread = n.status === 'unread';
         const critical = n.priority === 'critical';
+        const statusLabel = ROW_STATUS_LABEL[n.status];
         return (
           <li key={n.id}>
             <article
-              className={`notification-row ${selectedId === n.id ? 'selected' : ''}`}
+              className={`notification-row ${selectedId === n.id ? 'selected' : ''} ${unread ? 'unread' : 'read'}`}
               data-testid="notification-row"
               data-notification-id={n.id}
               onClick={() => multi ? onToggleMultiId(n.id) : onSelect(n.id)}
@@ -73,7 +80,10 @@ export function NotificationList({
                 </div>
                 <div className="notification-row-sub truncate">{n.body || src?.name || '—'}</div>
                 <div className="notification-row-meta">
-                  {src && <span className="row gap-1 truncate"><span className="status-dot" style={{ background: src.color }} aria-hidden="true" />{src.name}</span>}
+                  <span className="row gap-2 truncate">
+                    {src && <span className="row gap-1 truncate"><span className="status-dot" style={{ background: src.color }} aria-hidden="true" />{src.name}</span>}
+                    {statusLabel && <span className="row-status-tag">{statusLabel}</span>}
+                  </span>
                   <span className="tabular-nums muted">{formatRelative(n.created_at)}</span>
                 </div>
               </div>
