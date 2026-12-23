@@ -35,7 +35,8 @@ export function formatHms(totalSec: number): string {
 export function countdownRemainingSec(schedule: DinglinSchedule, now = Date.now()): number {
   if (schedule.state === 'completed' || schedule.state === 'cancelled') return 0;
   if (schedule.target_at) {
-    return Math.max(0, Math.ceil((new Date(schedule.target_at).getTime() - now) / 1000));
+    const raw = Math.max(0, Math.ceil((new Date(schedule.target_at).getTime() - now) / 1000));
+    return schedule.duration_sec && schedule.duration_sec > 0 ? Math.min(schedule.duration_sec, raw) : raw;
   }
   return Math.max(0, schedule.remaining_sec ?? 0);
 }

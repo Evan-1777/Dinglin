@@ -132,7 +132,7 @@ export function InboxView() {
   };
 
   return (
-    <div className="inbox-view">
+    <div className={`inbox-view ${selected ? 'has-selection' : ''}`}>
       <div className="view-toolbar">
         <div className="row gap-2" style={{ flexWrap: 'wrap' }}>
           <CapsuleTabs<Filter>

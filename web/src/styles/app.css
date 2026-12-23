@@ -542,7 +542,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 }
 
 /* ---------- Touch targets ---------- */
-@media (max-width: 599px), (any-pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) {
   .icon-action { width: 44px; height: 44px; }
   .btn { min-height: 44px; }
   .btn-sm { min-height: 44px; }
@@ -760,13 +760,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   .inbox-list-pane { width: 320px; }
 }
 @media (max-width: 839px) {
+  .inbox-view.has-selection > .view-toolbar { display: none; }
   .inbox-split .inbox-detail-pane { display: none; }
   .inbox-split.show-detail .inbox-list-pane { display: none; }
   .inbox-split.show-detail .inbox-detail-pane { display: flex; }
   .inbox-list-pane { width: 100%; border-right: 0; }
   .detail-scroll { padding: var(--ui-space-4); }
 }
-@media (max-width: 599px), (any-pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) {
   .notification-row-actions { opacity: 1; }
   .notification-row-actions .icon-action { width: 44px; height: 44px; }
   .filter-chip { min-height: 44px; }
@@ -860,7 +861,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   .schedule-actions { flex-basis: 100%; justify-content: flex-end; }
   .schedule-readout { width: 72px; font-size: var(--ui-font-size-lg); }
 }
-@media (max-width: 599px), (any-pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) {
   .ui-switch { width: 44px; height: 26px; }
   .ui-switch-thumb { width: 22px; height: 22px; }
   .ui-switch-thumb[data-state='checked'] { transform: translateX(18px); }
@@ -888,13 +889,13 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   padding: var(--ui-space-2) var(--ui-space-1);
 }
 .source-table-head {
-  grid-template-columns: minmax(140px, 1.4fr) 88px minmax(140px, 1.5fr) 48px 160px;
+  grid-template-columns: minmax(140px, 1.4fr) 88px minmax(140px, 1.5fr) 64px minmax(156px, auto);
   border-bottom: 1px solid var(--ui-border-subtle);
   font-size: var(--ui-font-size-xs);
   color: var(--ui-text-muted);
 }
 .source-row {
-  grid-template-columns: minmax(140px, 1.4fr) 88px minmax(140px, 1.5fr) 48px 160px;
+  grid-template-columns: minmax(140px, 1.4fr) 88px minmax(140px, 1.5fr) 64px minmax(156px, auto);
   font-size: var(--ui-font-size-sm);
   border-radius: var(--ui-radius-ctrl);
 }
@@ -907,7 +908,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .source-row > .row:last-child, .device-row > .row:last-child { justify-content: flex-end; }
 .color-swatch { width: 24px; height: 24px; border-radius: var(--ui-radius-pill); border: 1px solid var(--ui-border-default); flex-shrink: 0; }
 .color-swatch[aria-pressed='true'] { border: 2px solid var(--ui-border-focus); box-shadow: 0 0 0 2px var(--ui-surface-elevated) inset; }
-@media (max-width: 599px), (any-pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) {
   .color-swatch { width: 44px; height: 44px; padding: 0; }
 }
 .pairing-display { font-size: 40px; font-weight: var(--ui-font-weight-semibold); letter-spacing: 0.18em; text-align: center; padding: var(--ui-space-5) 0; }
@@ -942,6 +943,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .settings-view { padding: var(--ui-space-6) var(--ui-space-8) var(--ui-space-12); }
 .settings-column { max-width: 600px; display: flex; flex-direction: column; gap: var(--ui-space-8); }
 .settings-group { display: flex; flex-direction: column; gap: var(--ui-space-4); }
+.settings-group > .capsule-tabs { align-self: flex-start; }
 .settings-line { display: flex; align-items: center; gap: var(--ui-space-3); flex-wrap: wrap; font-size: var(--ui-font-size-sm); }
 .saved-indicator {
   font-size: var(--ui-font-size-xs);
@@ -1009,7 +1011,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .alarm-title { font-size: var(--ui-font-size-2xl); font-weight: var(--ui-font-weight-semibold); overflow-wrap: anywhere; }
 .alarm-body { font-size: var(--ui-font-size-md); color: var(--ui-text-secondary); overflow-wrap: anywhere; }
 .alarm-actions { display: flex; gap: var(--ui-space-3); margin-top: var(--ui-space-4); flex-wrap: wrap; justify-content: center; }
-@media (max-width: 599px), (any-pointer: coarse) {
+@media (max-width: 599px), (pointer: coarse) {
   .alarm-clock { font-size: 48px; }
   .alarm-actions .btn { min-height: 48px; }
 }

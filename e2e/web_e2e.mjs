@@ -467,12 +467,62 @@ async function main() {
     }, 'notification marked read', 15000);
     log('PASS scenario 4: deep link opened detail, status=read');
 
-    // Scenario 5: four-view navigation, keyboard filtering and appearance toggle.
+    // Scenario 5: clear-read & mark-all-read confirmation preserve acked/snoozed records.
+    const ackedRes = await agentApi(baseUrl, 'POST', '/api/v1/webhook/e2e-hook', {
+      title: 'E2E 已回执通知', body: '不可误删', priority: 'normal',
+    }, sourceToken);
+    const snoozedRes = await agentApi(baseUrl, 'POST', '/api/v1/webhook/e2e-hook', {
+      title: 'E2E 已延后通知', body: '不可误删', priority: 'normal',
+    }, sourceToken);
+    await agentApi(baseUrl, 'POST', '/api/v1/notifications/' + ackedRes.notification.id + '/receipt', { action_id: 'ack' });
+    await agentApi(baseUrl, 'POST', '/api/v1/notifications/' + snoozedRes.notification.id + '/receipt', { action_id: 'snooze', snooze_minutes: 30 });
+    await waitFor(async () => (await page.eval("window.__e2e.hasAny('E2E 已回执通知') && window.__e2e.hasAny('E2E 已延后通知')")), 'acked and snoozed rendered', 10000);
+    await clickText(page, '更多操作');
+    await clickText(page, '清空已读');
+    await waitFor(async () => (await page.eval("Boolean(document.querySelector('[role=\"alertdialog\"]'))")), 'clear-read dialog', 5000);
+    const clearDlgOk = await page.eval("document.querySelector('[role=\"alertdialog\"]').innerText.includes('延后中与已回执通知不会被删除')");
+    if (!clearDlgOk) throw new Error('clear-read dialog missing non-destructive guarantee');
+    await page.eval("document.querySelector('[role=\"alertdialog\"] button.btn-danger').click()");
+    await waitFor(async () => (await page.eval("!document.querySelector('[role=\"alertdialog\"]')")), 'clear-read dialog closed', 5000);
+    await sleep(300);
+    const afterClearList = await agentApi(baseUrl, 'GET', '/api/v1/notifications?limit=200', null);
+    const remainingIds = (afterClearList.notifications || []).map((n) => n.id);
+    if (remainingIds.includes(normalId)) throw new Error('read notification was not cleared');
+    if (!remainingIds.includes(ackedRes.notification.id) || !remainingIds.includes(snoozedRes.notification.id)) {
+      throw new Error('clear-read wrongly deleted acked/snoozed notification');
+    }
+    log('PASS scenario 5: clear-read confirm preserved acked and snoozed notifications');
+
+    // Scenario 6: paused countdown lifecycle, alarm overlay recovery on reload, settings above-max persistence across tab switch.
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const alarmRes = await agentApi(baseUrl, 'POST', '/api/v1/schedules', {
+      kind: 'alarm', title: 'E2E 唤醒闹钟', body: '确认服务状态', schedule_type: 'once', fire_at: pastIso,
+    });
+    await agentApi(baseUrl, 'POST', '/api/v1/schedules/' + alarmRes.schedule.id + '/triggered', {});
+    await waitFor(async () => (await page.eval("Boolean(document.querySelector('.alarm-overlay'))")), 'alarm overlay visible', 10000);
+    await page.send('Page.reload', {});
+    await sleep(600);
+    await boot(page, baseUrl);
+    await waitFor(async () => (await page.eval("Boolean(document.querySelector('.alarm-overlay'))")), 'alarm overlay recovered after reload', 15000);
+    await clickText(page, '停止闹钟');
+    await waitFor(async () => (await page.eval("!document.querySelector('.alarm-overlay')")), 'alarm overlay dismissed', 10000);
+    log('PASS scenario 6: alarm overlay recovered after reload and dismissed');
+
+    // Scenario 7: four-view navigation, keyboard filtering, settings above-max save across tab switch, and appearance toggle.
     for (const nav of ['收件箱', '时间表', '来源与设备', '偏好设置']) {
       await clickText(page, nav);
       await sleep(180);
     }
+    await page.eval("Array.from(document.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') || '').includes('默认延后时长读数'))?.click()");
+    await sleep(150);
+    await typeInto(page, '默认延后时长读数', '720');
+    await pressKey(page, 'Enter', 'Enter', 13);
     await clickText(page, '收件箱');
+    await sleep(800);
+    const settingsRes = await agentApi(baseUrl, 'GET', '/api/v1/settings', null);
+    if (settingsRes.settings?.default_snooze_minutes !== 720) {
+      throw new Error('settings above-max edit lost across view switch: ' + JSON.stringify(settingsRes));
+    }
     await pressKey(page, 'j', 'KeyJ', 74);
     await pressKey(page, 'k', 'KeyK', 75);
     await pressKey(page, '/', 'Slash', 191);
@@ -481,9 +531,9 @@ async function main() {
     if (!(await page.eval('window.__e2e.darkRoot()'))) throw new Error('dark appearance not applied');
     await clickText(page, '切换至浅色外观');
     if (await page.eval('window.__e2e.darkRoot()')) throw new Error('light appearance not restored');
-    log('PASS scenario 5: four-view navigation, keyboard and appearance toggle');
+    log('PASS scenario 7: four-view navigation, settings persistence, keyboard and appearance toggle');
 
-    // Scenario 6: multi-viewport layout, touch targets and zero console errors.
+    // Scenario 8: multi-viewport layout, touch targets and zero console errors.
     await clickText(page, '时间表');
     for (const [width, height, mobile] of [[1440, 900, false], [1280, 800, false], [390, 844, true]]) {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
@@ -505,7 +555,7 @@ async function main() {
     if (consoleErrors.length) {
       throw new Error('console errors detected: ' + consoleErrors.join(' | '));
     }
-    log('PASS scenario 6: multi-viewport assertions and zero console errors');
+    log('PASS scenario 8: multi-viewport assertions and zero console errors');
     log('ALL PASS in ' + Math.round((Date.now() - startedAt) / 1000) + 's');
   } catch (err) {
     failures.push(err);
