@@ -94,3 +94,34 @@ export function onVisibilityForeground(cb: () => void): () => void {
   document.addEventListener('visibilitychange', handler);
   return () => document.removeEventListener('visibilitychange', handler);
 }
+
+export async function copyText(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand for plain HTTP origins where Clipboard API is restricted.
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  // Mount inside any open modal dialog so Radix FocusScope does not steal focus during execCommand('copy').
+  const host = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.setAttribute('readonly', '');
+  el.style.position = 'fixed';
+  el.style.top = '-9999px';
+  el.style.opacity = '0';
+  host.appendChild(el);
+  try {
+    el.focus();
+    el.select();
+    el.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    host.removeChild(el);
+  }
+}

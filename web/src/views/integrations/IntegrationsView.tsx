@@ -4,6 +4,7 @@ import { Check, Copy, FileCode2, KeyRound, Monitor, Pencil, Plus, Send, Smartpho
 import type { DinglinDevice, DinglinSource } from '@/domain/models';
 import { formatRelative } from '@/domain/time';
 import { appStore, useAppStore } from '@/state/appStore';
+import { copyText } from '@/services/webPlatform';
 import { useToast } from '@/components/ui/ToastViewport';
 import { IconActionButton } from '@/components/ui/IconActionButton';
 import { MobileFab } from '@/components/ui/MobileFab';
@@ -41,6 +42,8 @@ export function IntegrationsView() {
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [renameDevice, setRenameDevice] = useState<DinglinDevice | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState('');
+  const [renameBusy, setRenameBusy] = useState(false);
   const [feishuBusy, setFeishuBusy] = useState(false);
 
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -62,8 +65,9 @@ export function IntegrationsView() {
 
   const copySnippet = async () => {
     if (!snippet) return;
-    try { await navigator.clipboard.writeText(buildSnippet(snippet, state.serverUrl)); setSnippetCopied(true); window.setTimeout(() => setSnippetCopied(false), 1500); }
-    catch { /* ignore */ }
+    const ok = await copyText(buildSnippet(snippet, state.serverUrl));
+    if (ok) { setSnippetCopied(true); window.setTimeout(() => setSnippetCopied(false), 1500); }
+    else showToast('复制失败，请手动选择复制', 'danger');
   };
 
   return (
@@ -143,10 +147,10 @@ export function IntegrationsView() {
                       <span className="truncate">{dev.name}</span>
                       <span className={`status-dot ${dev.online ? 'connected' : ''}`} style={dev.online ? undefined : { background: 'var(--ui-border-strong)' }} aria-label={dev.online ? '在线' : '离线'} />
                     </span>
-                    <span className="detail-tag">{dev.push_mode}</span>
+                    <span className="detail-tag">{dev.push_mode === 'ws' ? 'WS' : dev.push_mode === 'fcm' ? 'FCM' : 'Web'}</span>
                     <span className="mono muted tabular-nums">{dev.last_seen_at ? formatRelative(dev.last_seen_at) : '—'}</span>
                     <div className="row gap-1">
-                      <IconActionButton ariaLabel={`重命名 ${dev.name}`} onClick={() => { setRenameDevice(dev); setRenameValue(dev.name); }}><Pencil size={15} strokeWidth={1.75} /></IconActionButton>
+                      <IconActionButton ariaLabel={`重命名 ${dev.name}`} onClick={() => { setRenameDevice(dev); setRenameValue(dev.name); setRenameError(''); }}><Pencil size={15} strokeWidth={1.75} /></IconActionButton>
                       <IconActionButton ariaLabel={`测试推送 ${dev.name}`} onClick={() => void run(() => appStore.testDevicePush(dev.id), '测试推送已发送')}><Send size={15} strokeWidth={1.75} /></IconActionButton>
                       <IconActionButton ariaLabel={`解绑 ${dev.name}`} onClick={() => setConfirm({ kind: 'device', id: dev.id, name: dev.name })}><Trash2 size={15} strokeWidth={1.75} /></IconActionButton>
                     </div>
@@ -163,7 +167,7 @@ export function IntegrationsView() {
       <PairingCodeModal open={pairingOpen} onOpenChange={setPairingOpen} />
       <OneTimeSecretModal open={rotated !== null} onOpenChange={(v) => { if (!v) setRotated(null); }} title="令牌已轮换" token={rotated?.token ?? ''} />
 
-      <Dialog.Root open={snippet !== null} onOpenChange={(v) => { if (!v) setSnippet(null); }}>
+      <Dialog.Root open={snippet !== null} onOpenChange={(v) => { if (!v) { setSnippet(null); setSnippetCopied(false); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="modal-overlay" />
           <Dialog.Content className="modal-card" aria-describedby={undefined}>
@@ -183,21 +187,43 @@ export function IntegrationsView() {
         </Dialog.Portal>
       </Dialog.Root>
 
-      <Dialog.Root open={renameDevice !== null} onOpenChange={(v) => { if (!v) setRenameDevice(null); }}>
+      <Dialog.Root open={renameDevice !== null} onOpenChange={(v) => { if (!v) { setRenameDevice(null); setRenameError(''); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="modal-overlay" />
           <Dialog.Content className="modal-card" style={{ maxWidth: '400px' }} aria-describedby={undefined}>
-            <div className="modal-head"><Dialog.Title className="modal-title" style={{ fontSize: 'var(--ui-font-size-lg)' }}>重命名设备</Dialog.Title></div>
-            <form className="modal-form" onSubmit={(e) => {
+            <div className="modal-head">
+              <Dialog.Title className="modal-title" style={{ fontSize: 'var(--ui-font-size-lg)' }}>重命名设备</Dialog.Title>
+              <Dialog.Close asChild><button type="button" className="icon-action" aria-label="关闭"><X size={16} strokeWidth={1.75} /></button></Dialog.Close>
+            </div>
+            <form className="modal-form" onSubmit={async (e) => {
               e.preventDefault();
-              if (renameDevice && renameValue.trim()) {
-                void run(() => appStore.updateDevice(renameDevice.id, renameValue.trim()), '设备已重命名').then(() => setRenameDevice(null));
+              const trimmed = renameValue.trim();
+              if (!trimmed) { setRenameError('请输入设备名称'); return; }
+              if (!renameDevice || renameBusy) return;
+              setRenameBusy(true);
+              try {
+                await appStore.updateDevice(renameDevice.id, trimmed);
+                showToast('设备已重命名', 'success');
+                setRenameDevice(null);
+                setRenameError('');
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : '操作失败', 'danger');
+              } finally {
+                setRenameBusy(false);
               }
             }}>
-              <input className="input" aria-label="设备名称" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} />
+              <div className="field">
+                <input autoFocus className="input" aria-label="设备名称" aria-invalid={Boolean(renameError)}
+                  aria-describedby={renameError ? 'rename-device-err' : undefined}
+                  value={renameValue}
+                  onChange={(e) => { setRenameValue(e.target.value); if (renameError && e.target.value.trim()) setRenameError(''); }} />
+                {renameError && <span id="rename-device-err" className="field-error">{renameError}</span>}
+              </div>
               <div className="modal-actions">
-                <Dialog.Close asChild><button type="button" className="btn btn-soft">取消</button></Dialog.Close>
-                <button type="submit" className="btn btn-solid">保存</button>
+                <Dialog.Close asChild><button type="button" className="btn btn-soft" disabled={renameBusy}>取消</button></Dialog.Close>
+                <button type="submit" className="btn btn-solid" disabled={renameBusy}>
+                  {renameBusy && <span className="spinner" aria-hidden="true" />}保存
+                </button>
               </div>
             </form>
           </Dialog.Content>

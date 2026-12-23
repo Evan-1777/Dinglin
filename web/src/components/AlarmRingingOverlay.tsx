@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Dialog } from 'radix-ui';
 import { Theme } from '@radix-ui/themes';
 import { BellRing } from 'lucide-react';
 import type { DinglinSchedule } from '@/domain/models';
@@ -12,9 +13,12 @@ export function AlarmRingingOverlay({ alarm }: { alarm: DinglinSchedule }) {
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
-    stopRef.current?.focus();
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    stopRef.current?.focus();
+  }, [alarm.id]);
 
   const pad = (n: number) => String(n).padStart(2, '0');
   const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
@@ -25,31 +29,35 @@ export function AlarmRingingOverlay({ alarm }: { alarm: DinglinSchedule }) {
   };
 
   return (
-    <div
-      className="alarm-overlay dark"
-      data-theme="mono"
-      data-appearance="dark"
-      role="dialog"
-      aria-modal="true"
-      aria-label="闹钟响铃"
-      style={{ zIndex: 'var(--ui-z-index-modal)' }}
-    >
-      <Theme appearance="dark" grayColor="slate" accentColor="gray" radius="medium" scaling="100%" panelBackground="solid">
-        <div className="alarm-inner">
-          <div className="alarm-pulse" aria-hidden="true"><BellRing size={28} strokeWidth={1.75} /></div>
-          <div className="alarm-clock tabular-nums">{clock}</div>
-          <h2 className="alarm-title">{alarm.title}</h2>
-          {alarm.body && <p className="alarm-body">{alarm.body}</p>}
-          <div className="alarm-actions">
-            <button ref={stopRef} type="button" className="btn btn-solid" onClick={() => void act(() => appStore.dismissSchedule(alarm.id))}>
-              停止闹钟
-            </button>
-            <button type="button" className="btn btn-outline" onClick={() => void act(() => appStore.snoozeSchedule(alarm.id, alarm.snooze_minutes))}>
-              延后 {alarm.snooze_minutes} 分钟
-            </button>
-          </div>
-        </div>
-      </Theme>
-    </div>
+    <Dialog.Root open modal>
+      <Dialog.Portal>
+        <Dialog.Content
+          className="alarm-overlay dark"
+          data-theme="mono"
+          data-appearance="dark"
+          aria-describedby={alarm.body ? 'alarm-ringing-body' : undefined}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+          style={{ zIndex: 'calc(var(--ui-z-index-popover) + 50)', pointerEvents: 'auto' }}
+        >
+          <Theme appearance="dark" grayColor="slate" accentColor="gray" radius="medium" scaling="100%" panelBackground="solid">
+            <div className="alarm-inner">
+              <div className="alarm-pulse" aria-hidden="true"><BellRing size={28} strokeWidth={1.75} /></div>
+              <div className="alarm-clock tabular-nums">{clock}</div>
+              <Dialog.Title className="alarm-title">{alarm.title}</Dialog.Title>
+              {alarm.body && <Dialog.Description id="alarm-ringing-body" className="alarm-body">{alarm.body}</Dialog.Description>}
+              <div className="alarm-actions">
+                <button ref={stopRef} type="button" className="btn btn-solid" onClick={() => void act(() => appStore.dismissSchedule(alarm.id))}>
+                  停止闹钟
+                </button>
+                <button type="button" className="btn btn-outline" onClick={() => void act(() => appStore.snoozeSchedule(alarm.id, alarm.snooze_minutes))}>
+                  延后 {alarm.snooze_minutes} 分钟
+                </button>
+              </div>
+            </div>
+          </Theme>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

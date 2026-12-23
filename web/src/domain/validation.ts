@@ -47,7 +47,7 @@ export const scheduleSchema = z.object({
   cron_expr: z.string().optional(),
   timezone: z.string().trim().min(1),
   duration_sec: z.number().int().positive().optional(),
-  snooze_minutes: z.number().int().min(1).max(1440).optional(),
+  snooze_minutes: z.number().int('延后时长需为整数').min(1, '至少 1 分钟').max(1440, '最多 1440 分钟').optional(),
   sound_profile: z.string().optional(),
   vibrate: z.boolean().optional(),
   enabled: z.boolean().optional(),

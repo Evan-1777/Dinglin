@@ -89,6 +89,17 @@ func TestScheduleDueAllKindsAndTriggeredDedup(t *testing.T) {
 	if err != nil || paused.State != domain.ScheduleStatePaused || paused.RemainingSec <= 0 {
 		t.Fatalf("pause countdown unexpected: %+v err=%v", paused, err)
 	}
+	if paused.RemainingSec < 119 || paused.RemainingSec > 120 {
+		t.Fatalf("expected paused remaining_sec in [119,120] without aggressive truncation, got %d", paused.RemainingSec)
+	}
+	// Simulate partial progress then edit title only: remaining_sec must be preserved.
+	_, _ = st.DB.ExecContext(ctx, `UPDATE schedules SET remaining_sec = 45 WHERE id = ?`, cd.ID)
+	newTitle := "Tea Timer Renamed"
+	sameDur := 120
+	editedCd, err := svc.Update(ctx, cd.ID, UpdateInput{Title: &newTitle, DurationSec: &sameDur})
+	if err != nil || editedCd.RemainingSec != 45 {
+		t.Fatalf("expected paused remaining_sec=45 preserved on same-duration edit, got %d (err=%v)", editedCd.RemainingSec, err)
+	}
 	resumed, err := svc.CountdownAction(ctx, cd.ID, "resume")
 	if err != nil || resumed.State != domain.ScheduleStateActive || resumed.TargetAt == nil {
 		t.Fatalf("resume countdown unexpected: %+v err=%v", resumed, err)

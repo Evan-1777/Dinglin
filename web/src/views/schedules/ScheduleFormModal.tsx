@@ -51,7 +51,11 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
   const [autoStart, setAutoStart] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const firstErrorRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const fireAtRef = useRef<HTMLInputElement>(null);
+  const cronRef = useRef<HTMLInputElement>(null);
+  const durationRef = useRef<HTMLInputElement>(null);
+  const snoozeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -113,7 +117,7 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
       kind,
       title,
       body,
-      priority,
+      priority: kind === 'alarm' ? 'critical' : priority,
       schedule_type: kind === 'countdown' ? 'duration' : scheduleType,
       timezone,
       snooze_minutes: snoozeMinutes,
@@ -133,14 +137,22 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
       payload.cron_expr = effectiveCron;
     }
     const parsed = scheduleSchema.safeParse(payload);
+    const next: Record<string, string> = {};
     if (!parsed.success) {
-      const next: Record<string, string> = {};
       parsed.error.issues.forEach((i) => { next[String(i.path[0])] = i.message; });
-      if (scheduleType === 'cron' && !isValidCron(payload.cron_expr as string) && !next.cron_expr) {
-        next.cron_expr = 'Cron 表达式非法';
-      }
+    }
+    if (kind !== 'countdown' && scheduleType === 'cron' && !isValidCron(String(payload.cron_expr ?? '')) && !next.cron_expr) {
+      next.cron_expr = 'Cron 表达式非法';
+    }
+    if (Object.keys(next).length > 0) {
       setErrors(next);
-      window.setTimeout(() => firstErrorRef.current?.focus(), 0);
+      window.setTimeout(() => {
+        if (next.title) titleRef.current?.focus();
+        else if (next.fire_at) fireAtRef.current?.focus();
+        else if (next.cron_expr) cronRef.current?.focus();
+        else if (next.duration_sec) durationRef.current?.focus();
+        else if (next.snooze_minutes) snoozeRef.current?.focus();
+      }, 0);
       return null;
     }
     return payload;
@@ -175,24 +187,31 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
             </Dialog.Close>
           </div>
           <form className="modal-form" onSubmit={submit} noValidate>
-            <CapsuleTabs<ScheduleKind>
-              ariaLabel="调度类型"
-              value={kind}
-              onChange={(v) => { setKind(v); setScheduleType(v === 'countdown' ? 'duration' : scheduleType === 'duration' ? 'once' : scheduleType); setErrors({}); }}
-              options={[{ value: 'alarm', label: '闹钟' }, { value: 'scheduled_notification', label: '提醒' }, { value: 'countdown', label: '倒计时' }]}
-            />
+            {editing ? (
+              <div className="row gap-2">
+                <span className="detail-tag">{kind === 'alarm' ? '闹钟' : kind === 'countdown' ? '倒计时' : '提醒'}</span>
+              </div>
+            ) : (
+              <CapsuleTabs<ScheduleKind>
+                ariaLabel="调度类型"
+                value={kind}
+                onChange={(v) => { setKind(v); setScheduleType(v === 'countdown' ? 'duration' : scheduleType === 'duration' ? 'once' : scheduleType); setErrors({}); }}
+                options={[{ value: 'alarm', label: '闹钟' }, { value: 'scheduled_notification', label: '提醒' }, { value: 'countdown', label: '倒计时' }]}
+              />
+            )}
 
             <div className="field">
               <label className="field-label" htmlFor="sc-title">标题</label>
               <input
-                ref={firstErrorRef}
+                ref={titleRef}
                 id="sc-title"
                 className="input"
                 aria-label="调度标题"
                 aria-invalid={Boolean(errors.title)}
+                aria-describedby={errors.title ? 'sc-title-err' : undefined}
                 value={title}
                 onBlur={() => { if (title.trim()) setErrors((p) => ({ ...p, title: '' })); }}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => { setTitle(e.target.value); if (errors.title && e.target.value.trim()) setErrors((p) => ({ ...p, title: '' })); }}
               />
               {errors.title && <span className="field-error" id="sc-title-err">{errors.title}</span>}
             </div>
@@ -209,16 +228,17 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                   <div className="field">
                     <label className="field-label" htmlFor="sc-fire">触发时间</label>
                     <input
-                      ref={errors.fire_at ? firstErrorRef : undefined}
+                      ref={fireAtRef}
                       id="sc-fire"
                       className="input tabular-nums"
                       type="datetime-local"
                       aria-label="触发时间"
                       aria-invalid={Boolean(errors.fire_at)}
+                      aria-describedby={errors.fire_at ? 'sc-fire-err' : undefined}
                       value={fireAt}
-                      onChange={(e) => setFireAt(e.target.value)}
+                      onChange={(e) => { setFireAt(e.target.value); if (errors.fire_at && e.target.value) setErrors((p) => ({ ...p, fire_at: '' })); }}
                     />
-                    {errors.fire_at && <span className="field-error">{errors.fire_at}</span>}
+                    {errors.fire_at && <span id="sc-fire-err" className="field-error">{errors.fire_at}</span>}
                   </div>
                 ) : (
                   <div className="cron-editor">
@@ -243,13 +263,16 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                             <input id="sc-minute" className="input tabular-nums" type="number" min={0} max={59} value={minute} onChange={(e) => setMinute(Number(e.target.value))} />
                           </div>
                           {preset === 'weekly' && (
-                            <div className="field">
+                            <div className="field" style={{ gridColumn: '1 / -1' }}>
                               <span className="field-label">星期</span>
                               <div className="row gap-1" style={{ flexWrap: 'wrap' }}>
                                 {WEEKDAYS.map((name, idx) => (
                                   <button key={name} type="button" className={`weekday-btn ${days.includes(idx) ? 'active' : ''}`}
                                     aria-label={`星期${name}`} aria-pressed={days.includes(idx)}
-                                    onClick={() => setDays((prev) => prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx].sort())}>
+                                    onClick={() => setDays((prev) => {
+                                      if (prev.includes(idx)) return prev.length > 1 ? prev.filter((d) => d !== idx) : prev;
+                                      return [...prev, idx].sort();
+                                    })}>
                                     {name}
                                   </button>
                                 ))}
@@ -263,7 +286,7 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
                       <div className="field">
                         <label className="field-label" htmlFor="sc-cron">5 字段 Cron</label>
                         <input
-                          ref={errors.cron_expr ? firstErrorRef : undefined}
+                          ref={cronRef}
                           id="sc-cron"
                           className="input mono"
                           aria-label="5 字段 Cron"
@@ -282,15 +305,16 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
               </>
             ) : (
               <div className="form-grid-3">
-                {([['时', hours, setHours], ['分', minutes, setMinutes], ['秒', seconds, setSeconds]] as const).map(([label, val, setter]) => (
+                {([['时', hours, setHours], ['分', minutes, setMinutes], ['秒', seconds, setSeconds]] as const).map(([label, val, setter], idx) => (
                   <div className="field" key={label}>
                     <label className="field-label" htmlFor={`cd-${label}`}>{label}</label>
-                    <input id={`cd-${label}`} className="input tabular-nums" type="number" min={0} value={val}
+                    <input ref={idx === 1 ? durationRef : undefined} id={`cd-${label}`} className="input tabular-nums" type="number" min={0} value={val}
                       aria-invalid={Boolean(errors.duration_sec)}
-                      onChange={(e) => setter(Math.max(0, Number(e.target.value)))} />
+                      aria-describedby={errors.duration_sec ? 'sc-duration-err' : undefined}
+                      onChange={(e) => { setter(Math.max(0, Number(e.target.value) || 0)); if (errors.duration_sec) setErrors((p) => ({ ...p, duration_sec: '' })); }} />
                   </div>
                 ))}
-                {errors.duration_sec && <span className="field-error">{errors.duration_sec}</span>}
+                {errors.duration_sec && <span id="sc-duration-err" className="field-error" style={{ gridColumn: '1 / -1' }}>{errors.duration_sec}</span>}
                 {!editing && (
                   <label className="toggle-line" style={{ gridColumn: '1 / -1' }}>
                     <span>创建后立即开始</span>
@@ -318,10 +342,11 @@ export function ScheduleFormModal({ open, onOpenChange, editing }: Props) {
               )}
               <div className="field">
                 <label className="field-label" htmlFor="sc-snooze">延后时长（分钟）</label>
-                <input id="sc-snooze" className="input tabular-nums" type="number" min={1} max={1440} value={snoozeMinutes}
+                <input ref={snoozeRef} id="sc-snooze" className="input tabular-nums" type="number" min={1} max={1440} value={snoozeMinutes}
                   aria-invalid={Boolean(errors.snooze_minutes)}
-                  onChange={(e) => setSnoozeMinutes(Number(e.target.value))} />
-                {errors.snooze_minutes && <span className="field-error">{errors.snooze_minutes}</span>}
+                  aria-describedby={errors.snooze_minutes ? 'sc-snooze-err' : undefined}
+                  onChange={(e) => { setSnoozeMinutes(Number(e.target.value) || 0); if (errors.snooze_minutes) setErrors((p) => ({ ...p, snooze_minutes: '' })); }} />
+                {errors.snooze_minutes && <span id="sc-snooze-err" className="field-error">{errors.snooze_minutes}</span>}
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="sc-tz">IANA 时区</label>

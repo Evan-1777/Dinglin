@@ -34,7 +34,11 @@ export function SchedulesView() {
   }, []);
 
   const items = useMemo(() => state.schedules.filter((s) => filter === 'all' || s.kind === filter), [state.schedules, filter]);
-  const focusCountdown = state.schedules.find((s) => s.kind === 'countdown' && (s.state === 'active' || s.state === 'paused'));
+  // Prioritize a running countdown over paused ones when multiple countdowns exist.
+  const focusCountdown = useMemo(() => {
+    const candidates = state.schedules.filter((s) => s.kind === 'countdown' && (s.state === 'active' || s.state === 'paused'));
+    return candidates.find((s) => s.state === 'active') ?? candidates[0] ?? null;
+  }, [state.schedules]);
 
   const groups = useMemo(() => {
     const ringing = items.filter((s) => s.state === 'ringing');
@@ -55,7 +59,8 @@ export function SchedulesView() {
 
   const countdownControls = (timer: DinglinSchedule, inline = false) => {
     const running = timer.state === 'active';
-    const resume = timer.state === 'paused' && (timer.remaining_sec ?? 0) < (timer.duration_sec ?? 0);
+    const rem = timer.remaining_sec ?? 0;
+    const resume = timer.state === 'paused' && rem > 0 && rem < (timer.duration_sec ?? 0);
     const action = running ? 'pause' : resume ? 'resume' : 'start';
     const label = running ? '暂停' : resume ? '继续' : '开始';
     const target = inline ? `倒计时 ${timer.title}` : '倒计时';
@@ -98,15 +103,22 @@ export function SchedulesView() {
 
       <div className="view-scroll">
         {focusCountdown && (
-          <div className="countdown-focus">
-            <div className="row gap-3">
-              <Timer size={18} strokeWidth={1.75} className="muted" />
-              <div className="grow min-w-0">
-                <div className="countdown-focus-title truncate">{focusCountdown.title}</div>
-                <div className="countdown-focus-bar"><span style={{ width: `${progress}%` }} /></div>
+          <div className="countdown-focus" data-testid="countdown-focus">
+            <div className="countdown-focus-layout">
+              <div className="countdown-focus-meta">
+                <Timer size={18} strokeWidth={1.75} className="muted" style={{ flexShrink: 0 }} />
+                <div className="grow min-w-0">
+                  <div className="row gap-2" style={{ marginBottom: 'var(--ui-space-2)' }}>
+                    <span className="countdown-focus-title truncate" style={{ marginBottom: 0 }}>{focusCountdown.title}</span>
+                    <span className="row-status-tag">{focusCountdown.state === 'active' ? '运行中' : '已暂停'}</span>
+                  </div>
+                  <div className="countdown-focus-bar"><span style={{ width: `${progress}%` }} /></div>
+                </div>
               </div>
-              <div className="countdown-focus-time tabular-nums">{formatHms(remaining)}</div>
-              {countdownControls(focusCountdown)}
+              <div className="countdown-focus-controls">
+                <div className="countdown-focus-time tabular-nums">{formatHms(remaining)}</div>
+                <div className="row gap-1">{countdownControls(focusCountdown)}</div>
+              </div>
             </div>
           </div>
         )}
@@ -124,7 +136,7 @@ export function SchedulesView() {
                       ? formatHms(countdownRemainingSec(sc, now))
                       : formatAbsolute(sc.next_fire_at ?? sc.fire_at).slice(11) || '—';
                     const subtitle = sc.kind === 'countdown'
-                      ? `时长 ${formatHms(sc.duration_sec ?? 0)}`
+                      ? `${sc.state === 'active' ? '运行中' : sc.state === 'paused' ? '已暂停' : sc.state === 'completed' ? '已完成' : '已取消'} · 时长 ${formatHms(sc.duration_sec ?? 0)}`
                       : sc.cron_expr ? describeCron(sc.cron_expr) : formatAbsolute(sc.next_fire_at ?? sc.fire_at);
                     return (
                       <li key={sc.id} className="schedule-row" data-testid="schedule-row">

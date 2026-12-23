@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -291,7 +292,7 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (domain
 		}
 		sched.Timezone = *in.Timezone
 	}
-	if in.DurationSec != nil && *in.DurationSec > 0 {
+	if in.DurationSec != nil && *in.DurationSec > 0 && *in.DurationSec != sched.DurationSec {
 		sched.DurationSec = *in.DurationSec
 		if sched.State == domain.ScheduleStatePaused {
 			sched.RemainingSec = *in.DurationSec
@@ -351,6 +352,9 @@ func (s *Service) Toggle(ctx context.Context, id string, enabled *bool) (domain.
 		}
 	}
 	if sched.Enabled && (sched.State == domain.ScheduleStateCompleted || sched.State == domain.ScheduleStateCancelled) {
+		if sched.Kind == domain.ScheduleKindCountdown {
+			return domain.Schedule{}, fmt.Errorf("%w: use countdown action to start or reset", ErrValidation)
+		}
 		sched.State = domain.ScheduleStateActive
 	}
 	now := time.Now().UTC()
@@ -427,7 +431,8 @@ func (s *Service) CountdownAction(ctx context.Context, id, action string) (domai
 		sched.NextFireAt = &target
 	case "pause":
 		if sched.State == domain.ScheduleStateActive && sched.TargetAt != nil {
-			rem := int(time.Until(*sched.TargetAt).Seconds())
+			// Match frontend Math.ceil so pausing does not immediately drop a partial second.
+			rem := int(math.Ceil(time.Until(*sched.TargetAt).Seconds()))
 			if rem < 0 {
 				rem = 0
 			}
@@ -573,7 +578,7 @@ func (s *Service) triggerSchedule(ctx context.Context, sched domain.Schedule, oc
 		sched.State = domain.ScheduleStateRinging
 		sched.NextFireAt = nil
 		sched.Priority = domain.PriorityCritical
-		updated, err := s.persistUpdate(ctx, sched, time.Now().UTC())
+		updated, err := s.persistUpdate(ctx, sched, now)
 		if err != nil {
 			return domain.Notification{}, false, sched, err
 		}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Clock, Inbox, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Server, Settings, Sun } from 'lucide-react';
 import { AppView } from '@/domain/models';
 import { appStore, useAppStore } from '@/state/appStore';
@@ -26,7 +26,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { appearance, setPreference } = useThemePreference();
   const { showToast } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const collapsed = state.sidebarCollapsed && !drawerOpen;
+  const [isTablet, setIsTablet] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 600 && window.innerWidth < 1200 : false));
+  const collapsed = (isTablet || state.sidebarCollapsed) && !drawerOpen;
+
+  useEffect(() => {
+    const onResize = () => {
+      const tablet = window.innerWidth >= 600 && window.innerWidth < 1200;
+      setIsTablet(tablet);
+      if (!tablet) setDrawerOpen(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const unread = state.notifications.filter((n) => n.status === 'unread').length;
   const activeSchedules = state.schedules.filter((s) => s.enabled && s.state === 'active').length;
   const counts: Record<AppView, number> = { inbox: unread, schedules: activeSchedules, integrations: 0, settings: 0 };
@@ -36,8 +47,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     setDrawerOpen(false);
   };
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawerOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
+
   return (
     <div className="app-root">
+      {drawerOpen && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="关闭导航抽屉"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
       <aside className={`app-sidebar ${collapsed ? 'collapsed' : ''} ${drawerOpen ? 'drawer-open' : ''}`} aria-label="主导航栏">
         <div className="sidebar-top">
           <div className="brand-row">

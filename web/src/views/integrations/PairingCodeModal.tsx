@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { Check, Copy, RefreshCw, X } from 'lucide-react';
 import type { PairingCodeResult } from '@/domain/models';
 import { appStore } from '@/state/appStore';
+import { copyText } from '@/services/webPlatform';
 import { useToast } from '@/components/ui/ToastViewport';
 
 interface Props {
@@ -13,21 +14,43 @@ interface Props {
 export function PairingCodeModal({ open, onOpenChange }: Props) {
   const { showToast } = useToast();
   const [code, setCode] = useState<PairingCodeResult | null>(null);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const reqSeqRef = useRef(0);
 
   const generate = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setBusy(true);
-    try { setCode(await appStore.createPairingCode()); }
-    catch (err) { showToast(err instanceof Error ? err.message : '生成失败', 'danger'); }
-    finally { setBusy(false); }
+    setFailed(false);
+    setCopied(false);
+    try {
+      const result = await appStore.createPairingCode();
+      if (seq !== reqSeqRef.current) return;
+      setNow(Date.now());
+      setCode(result);
+    } catch (err) {
+      if (seq !== reqSeqRef.current) return;
+      setFailed(true);
+      showToast(err instanceof Error ? err.message : '生成失败', 'danger');
+    } finally {
+      if (seq === reqSeqRef.current) setBusy(false);
+    }
   }, [showToast]);
 
   useEffect(() => {
-    if (open && !code) void generate();
-    if (!open) setCode(null);
-  }, [open, code, generate]);
+    const seqRef = reqSeqRef;
+    if (open) {
+      void generate();
+      return () => { seqRef.current++; };
+    }
+    seqRef.current++;
+    setCode(null);
+    setCopied(false);
+    setFailed(false);
+    setBusy(false);
+  }, [open, generate]);
 
   useEffect(() => {
     if (!open || !code) return;
@@ -50,12 +73,15 @@ export function PairingCodeModal({ open, onOpenChange }: Props) {
             {code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : '··· ···'}
           </div>
           <div className="row gap-2 secondary" style={{ fontSize: 'var(--ui-font-size-xs)' }}>
-            <span className="tabular-nums">{remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 后失效` : '已过期'}</span>
+            <span className="tabular-nums">
+              {busy && !code ? '生成中…' : failed && !code ? '生成失败' : remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 后失效` : '已过期'}
+            </span>
             <div className="grow" />
             {code && remaining > 0 && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={async () => {
-                try { await navigator.clipboard.writeText(code.code); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
-                catch { /* ignore */ }
+                const ok = await copyText(code.code);
+                if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
+                else showToast('复制失败，请手动输入配对码', 'danger');
               }}>
                 {copied ? <Check size={14} strokeWidth={1.75} /> : <Copy size={14} strokeWidth={1.75} />}
                 {copied ? '已复制' : '复制'}
@@ -63,8 +89,8 @@ export function PairingCodeModal({ open, onOpenChange }: Props) {
             )}
           </div>
           <div className="modal-actions">
-            {remaining === 0 && (
-              <button type="button" className="btn btn-solid" disabled={busy} onClick={() => void generate()}>
+            {(!busy || code) && (
+              <button type="button" className={`btn ${code && remaining === 0 || failed ? 'btn-solid' : 'btn-soft'}`} disabled={busy} onClick={() => void generate()}>
                 {busy && <span className="spinner" aria-hidden="true" />}<RefreshCw size={14} strokeWidth={1.75} />重新生成
               </button>
             )}

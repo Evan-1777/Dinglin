@@ -98,7 +98,7 @@ describe('Workbench interactions', () => {
     await user.type(screen.getByRole('textbox', { name: '调度标题' }), '晨间闹钟');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '创建' }));
     expect(create).toHaveBeenCalledTimes(1);
-    expect(create.mock.calls[0][0]).toMatchObject({ title: '晨间闹钟', kind: 'alarm' });
+    expect(create.mock.calls[0][0]).toMatchObject({ title: '晨间闹钟', kind: 'alarm', priority: 'critical' });
   });
 
   it('integrations renders feishu conditionally, edits callback_url and generates pairing code', async () => {
@@ -141,7 +141,7 @@ describe('Workbench interactions', () => {
     const user = userEvent.setup();
     const dismiss = vi.spyOn(appStore, 'dismissSchedule').mockResolvedValue(sampleSchedule);
     renderView(<AlarmRingingOverlay alarm={sampleSchedule} />);
-    const overlay = screen.getByRole('dialog', { name: '闹钟响铃' });
+    const overlay = screen.getByRole('dialog', { name: '晨间闹钟' });
     expect(overlay).toHaveAttribute('data-theme', 'mono');
     expect(overlay).toHaveAttribute('data-appearance', 'dark');
     expect(overlay).toHaveClass('dark');
@@ -200,5 +200,92 @@ describe('Workbench interactions', () => {
     const errId = startInput.getAttribute('aria-describedby');
     expect(errId).toBeTruthy();
     expect(document.getElementById(errId!)).toHaveTextContent('保留 23:00');
+  });
+
+  it('schedules prioritizes active countdown, supports paused countdown lifecycle and locks kind on edit', async () => {
+    const user = userEvent.setup();
+    const actionSpy = vi.spyOn(appStore, 'countdownAction').mockResolvedValue(sampleSchedule);
+    const pausedFresh: DinglinSchedule = {
+      id: 'cd-paused', seq: 2, kind: 'countdown', title: '泡茶计时', priority: 'normal',
+      schedule_type: 'duration', duration_sec: 120, remaining_sec: 120, timezone: 'UTC',
+      state: 'paused', snooze_minutes: 10, vibrate: true, enabled: false, version: 1,
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    };
+    const running: DinglinSchedule = {
+      id: 'cd-run', seq: 3, kind: 'countdown', title: '专注番茄', priority: 'normal',
+      schedule_type: 'duration', duration_sec: 600, remaining_sec: 300,
+      target_at: new Date(Date.now() + 300_000).toISOString(), timezone: 'UTC',
+      state: 'active', snooze_minutes: 10, vibrate: true, enabled: true, version: 1,
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    };
+    renderView(<AppShell><SchedulesView /></AppShell>, { schedules: [pausedFresh, running] });
+    // Focus card must select the running countdown instead of the earlier paused one.
+    expect(screen.getByTestId('countdown-focus')).toHaveTextContent('专注番茄');
+    expect(screen.getByTestId('countdown-focus')).toHaveTextContent('运行中');
+
+    await user.click(screen.getByRole('button', { name: '开始倒计时 泡茶计时' }));
+    expect(actionSpy).toHaveBeenCalledWith('cd-paused', 'start');
+    await user.click(within(screen.getByTestId('countdown-focus')).getByRole('button', { name: '暂停倒计时' }));
+    expect(actionSpy).toHaveBeenCalledWith('cd-run', 'pause');
+
+    // Editing a schedule must lock kind instead of rendering switchable kind tabs.
+    await user.click(screen.getAllByRole('button', { name: '编辑调度' })[0]);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('tablist', { name: '调度类型' })).not.toBeInTheDocument();
+  });
+
+  it('integrations validates empty device rename and keeps pairing regenerate reachable', async () => {
+    const user = userEvent.setup();
+    const pairing = vi.spyOn(appStore, 'createPairingCode').mockResolvedValue({
+      code: '123456', expires_at: new Date(Date.now() + 300_000).toISOString(), ttl_sec: 300,
+    });
+    renderView(<AppShell><IntegrationsView /></AppShell>, {
+      devices: [{
+        id: 'd1', name: 'MacBook', platform: 'web', has_gms: false, push_mode: 'web',
+        online: true, created_at: '2026-01-01T00:00:00Z',
+      }],
+    });
+    await user.click(screen.getByRole('button', { name: '重命名 MacBook' }));
+    const dlg = screen.getByRole('dialog');
+    const nameInput = within(dlg).getByRole('textbox', { name: '设备名称' });
+    await user.clear(nameInput);
+    await user.click(within(dlg).getByRole('button', { name: '保存' }));
+    expect(within(dlg).getByText('请输入设备名称')).toBeInTheDocument();
+    await user.click(within(dlg).getByRole('button', { name: '关闭' }));
+
+    await user.click(screen.getAllByRole('button', { name: '生成配对码' })[0]);
+    expect(await screen.findByText('123 456')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重新生成' }));
+    expect(pairing).toHaveBeenCalledTimes(2);
+  });
+
+  it('device rename keeps modal open when API fails and alarm overlay stays clickable above open modal', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(appStore, 'updateDevice').mockRejectedValueOnce(new Error('网络错误'));
+    const dismiss = vi.spyOn(appStore, 'dismissSchedule').mockResolvedValue(sampleSchedule);
+    const { rerender } = renderView(<AppShell><IntegrationsView /></AppShell>, {
+      devices: [{
+        id: 'd1', name: 'MacBook', platform: 'web', has_gms: false, push_mode: 'web',
+        online: true, created_at: '2026-01-01T00:00:00Z',
+      }],
+    });
+    await user.click(screen.getByRole('button', { name: '重命名 MacBook' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '保存' }));
+    expect(await screen.findByText('网络错误')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '重命名设备' })).toBeInTheDocument();
+
+    // Alarm ringing while a modal is open must remain focusable and clickable on top.
+    rerender(
+      <ThemeProvider preference="light">
+        <ToastViewport>
+          <AppShell><IntegrationsView /></AppShell>
+          <AlarmRingingOverlay alarm={sampleSchedule} />
+        </ToastViewport>
+      </ThemeProvider>,
+    );
+    const stopBtn = await screen.findByRole('button', { name: '停止闹钟' });
+    expect(stopBtn).toHaveFocus();
+    await user.click(stopBtn);
+    expect(dismiss).toHaveBeenCalledWith('sc1');
   });
 });
